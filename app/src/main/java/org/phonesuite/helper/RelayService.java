@@ -27,6 +27,8 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import javax.net.ssl.HttpsURLConnection;
+
 /**
  * Keeps the phone connected to the relay (the same long-poll the Windows helper uses) and answers the web page's requests.
  * Runs as a foreground service so Android does not stop it when the screen is off.
@@ -131,6 +133,7 @@ public class RelayService extends Service {
 
     private String post(String path, String body, int readMs) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
+        if (c instanceof HttpsURLConnection) ((HttpsURLConnection) c).setSSLSocketFactory(Tls.get(this));
         try {
             c.setRequestMethod("POST");
             c.setDoOutput(true);
