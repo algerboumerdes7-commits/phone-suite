@@ -63,6 +63,11 @@ public class RelayService extends Service {
         }
         if (running) return START_STICKY;
         base = Prefs.url(this).trim();
+        if (!base.isEmpty()) {
+            if (base.regionMatches(true, 0, "http://", 0, 7)) base = base.substring(7);
+            else if (base.regionMatches(true, 0, "https://", 0, 8)) base = base.substring(8);
+            base = "https://" + base;      // the relay is always HTTPS (Android blocks plain http)
+        }
         while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
         token = Prefs.token(this).trim();
         cid = Prefs.clientId(this);
