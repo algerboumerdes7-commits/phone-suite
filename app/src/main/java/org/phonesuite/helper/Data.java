@@ -1,0 +1,315 @@
+package org.phonesuite.helper;
+
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ContentProviderOperation;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.ContactsContract;
+import android.provider.MediaStore;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TimeZone;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+
+/** Clipboard, contacts, music, documents, delete and new-folder: the parts of the page's API beyond files and photos. */
+final class Data {
+    private Data() {}
+
+    private static String iso(long ms) {
+        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+        f.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return f.format(new Date(ms));
+    }
+
+    private static String q(String s) { return JSONObject.quote(s == null ? "" : s); }
+
+    /* ---------- clipboard ---------- */
+    private static final List<String[]> hist = new ArrayList<String[]>();   /* newest first: from, text, date */
+    private static String lastClip = null;
+    private static long lastClipMs = 0;
+
+    private static <T> T onMain(final Callable<T> job) throws Exception {
+        if (Looper.myLooper() == Looper.getMainLooper()) return job.call();
+        final Object[] out = new Object[2];
+        final CountDownLatch done = new CountDownLatch(1);
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            public void run() {
+                try { out[0] = job.call(); } catch (Throwable e) { out[1] = e; }
+                done.countDown();
+            }
+        });
+        done.await();
+        if (out[1] != null) throw new Exception((Throwable) out[1]);
+        @SuppressWarnings("unchecked") T r = (T) out[0];
+        return r;
+    }
+
+    private static void addHist(String from, String text) {
+        hist.add(0, new String[]{from, text, iso(System.currentTimeMillis())});
+        while (hist.size() > 30) hist.remove(hist.size() - 1);
+    }
+
+    static Api.Res clipGet(final Context c) throws Exception {
+        String t = onMain(new Callable<String>() {
+            public String call() {
+                ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm == null || !cm.hasPrimaryClip()) return "";
+                ClipData d = cm.getPrimaryClip();
+                if (d == null || d.getItemCount() == 0) return "";
+                CharSequence s = d.getItemAt(0).coerceToText(c);
+                return s == null ? "" : s.toString();
+            }
+        });
+        synchronized (Data.class) {
+            if (!t.isEmpty() && !t.equals(lastClip)) {
+                if (lastClip != null) addHist("phone", t);
+                lastClip = t;
+                lastClipMs = System.currentTimeMillis();
+            }
+            StringBuilder sb = new StringBuilder("{\"text\":").append(q(t)).append(",\"date\":\"").append(iso(lastClipMs)).append("\",\"history\":[");
+            for (int i = 0; i < hist.size(); i++) {
+                String[] h = hist.get(i);
+                if (i > 0) sb.append(',');
+                sb.append("{\"from\":").append(q(h[0])).append(",\"text\":").append(q(h[1])).append(",\"date\":").append(q(h[2])).append('}');
+            }
+            return Api.json(200, sb.append("]}").toString());
+        }
+    }
+
+    static Api.Res clipSet(final Context c, String body) throws Exception {
+        final String t = new JSONObject(body).optString("text", "");
+        onMain(new Callable<Boolean>() {
+            public Boolean call() {
+                ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("PhoneSuite", t));
+                return true;
+            }
+        });
+        synchronized (Data.class) {
+            if (!t.isEmpty()) { addHist("pc", t); lastClip = t; lastClipMs = System.currentTimeMillis(); }
+        }
+        return Api.json(200, "{\"ok\":true}");
+    }
+
+    /* ---------- contacts ---------- */
+    static Api.Res contacts(Context c) {
+        ContentResolver r = c.getContentResolver();
+        Map<Long, String> names = new LinkedHashMap<Long, String>();
+        Cursor cu = r.query(ContactsContract.Contacts.CONTENT_URI, new String[]{ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME},
+                null, null, ContactsContract.Contacts.DISPLAY_NAME + " COLLATE NOCASE ASC");
+        if (cu != null) {
+            try { while (cu.moveToNext()) names.put(cu.getLong(0), cu.getString(1)); } finally { cu.close(); }
+        }
+        Map<Long, List<String>> phones = new HashMap<Long, List<String>>();
+        cu = r.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                new String[]{ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null);
+        if (cu != null) {
+            try {
+                while (cu.moveToNext()) {
+                    List<String> l = phones.get(cu.getLong(0));
+                    if (l == null) { l = new ArrayList<String>(); phones.put(cu.getLong(0), l); }
+                    String n = cu.getString(1);
+                    if (n != null && !l.contains(n)) l.add(n);
+                }
+            } finally { cu.close(); }
+        }
+        Map<Long, String> mails = new HashMap<Long, String>();
+        cu = r.query(ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                new String[]{ContactsContract.CommonDataKinds.Email.CONTACT_ID, ContactsContract.CommonDataKinds.Email.ADDRESS}, null, null, null);
+        if (cu != null) {
+            try { while (cu.moveToNext()) if (!mails.containsKey(cu.getLong(0))) mails.put(cu.getLong(0), cu.getString(1)); } finally { cu.close(); }
+        }
+        StringBuilder sb = new StringBuilder("[");
+        boolean first = true;
+        for (Map.Entry<Long, String> e : names.entrySet()) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append("{\"id\":").append(e.getKey()).append(",\"name\":").append(q(e.getValue())).append(",\"phones\":[");
+            List<String> l = phones.get(e.getKey());
+            if (l != null) for (int i = 0; i < l.size(); i++) { if (i > 0) sb.append(','); sb.append(q(l.get(i))); }
+            sb.append("],\"email\":").append(q(mails.get(e.getKey()))).append('}');
+        }
+        return Api.json(200, sb.append(']').toString());
+    }
+
+    static Api.Res saveContact(Context c, String body) throws Exception {
+        JSONObject o = new JSONObject(body);
+        String name = o.optString("name", "").trim(), email = o.optString("email", "").trim();
+        JSONArray ph = o.optJSONArray("phones");
+        if (name.isEmpty()) return Api.err(400, "اكتب اسم جهة الاتصال.");
+        ContentResolver r = c.getContentResolver();
+        long contactId = o.optLong("id", 0);
+        ArrayList<ContentProviderOperation> ops = new ArrayList<ContentProviderOperation>();
+        long raw = 0;
+        if (contactId > 0) {
+            Cursor cu = r.query(ContactsContract.RawContacts.CONTENT_URI, new String[]{ContactsContract.RawContacts._ID},
+                    ContactsContract.RawContacts.CONTACT_ID + "=?", new String[]{String.valueOf(contactId)}, null);
+            if (cu != null) { try { if (cu.moveToFirst()) raw = cu.getLong(0); } finally { cu.close(); } }
+            if (raw == 0) return Api.err(404, "جهة الاتصال غير موجودة.");
+            ops.add(ContentProviderOperation.newDelete(ContactsContract.Data.CONTENT_URI)
+                    .withSelection(ContactsContract.Data.RAW_CONTACT_ID + "=? AND " + ContactsContract.Data.MIMETYPE + " IN (?,?,?)",
+                            new String[]{String.valueOf(raw), ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE,
+                                    ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE}).build());
+        } else {
+            ops.add(ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null).withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null).build());
+        }
+        ContentProviderOperation.Builder b = ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI);
+        if (raw > 0) b.withValue(ContactsContract.Data.RAW_CONTACT_ID, raw); else b.withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0);
+        ops.add(b.withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name).build());
+        if (ph != null) for (int i = 0; i < ph.length(); i++) {
+            String p = ph.optString(i, "").trim();
+            if (p.isEmpty()) continue;
+            ContentProviderOperation.Builder pb = ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI);
+            if (raw > 0) pb.withValue(ContactsContract.Data.RAW_CONTACT_ID, raw); else pb.withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0);
+            ops.add(pb.withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, p)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE).build());
+        }
+        if (!email.isEmpty()) {
+            ContentProviderOperation.Builder eb = ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI);
+            if (raw > 0) eb.withValue(ContactsContract.Data.RAW_CONTACT_ID, raw); else eb.withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0);
+            ops.add(eb.withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Email.ADDRESS, email)
+                    .withValue(ContactsContract.CommonDataKinds.Email.TYPE, ContactsContract.CommonDataKinds.Email.TYPE_HOME).build());
+        }
+        android.content.ContentProviderResult[] res = r.applyBatch(ContactsContract.AUTHORITY, ops);
+        if (contactId <= 0 && res.length > 0 && res[0].uri != null) {
+            long rawId = ContentUris.parseId(res[0].uri);
+            Cursor cu = r.query(ContactsContract.RawContacts.CONTENT_URI, new String[]{ContactsContract.RawContacts.CONTACT_ID},
+                    ContactsContract.RawContacts._ID + "=?", new String[]{String.valueOf(rawId)}, null);
+            if (cu != null) { try { if (cu.moveToFirst()) contactId = cu.getLong(0); } finally { cu.close(); } }
+        }
+        return Api.json(200, "{\"id\":" + contactId + "}");
+    }
+
+    /* ---------- music and documents (MediaStore) ---------- */
+    static Api.Res music(Context c) {
+        StringBuilder sb = new StringBuilder("[");
+        Cursor cu = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                new String[]{MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
+                        MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.SIZE},
+                MediaStore.Audio.Media.IS_MUSIC + "!=0", null, MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC");
+        boolean first = true;
+        if (cu != null) {
+            try {
+                int n = 0;
+                while (cu.moveToNext() && n++ < 5000) {
+                    String artist = cu.getString(2);
+                    if (artist != null && artist.equals("<unknown>")) artist = "";
+                    if (!first) sb.append(',');
+                    first = false;
+                    sb.append("{\"id\":").append(cu.getLong(0)).append(",\"title\":").append(q(cu.getString(1)))
+                            .append(",\"artist\":").append(q(artist)).append(",\"seconds\":").append(cu.getLong(3) / 1000)
+                            .append(",\"size\":").append(cu.getLong(4)).append('}');
+                }
+            } finally { cu.close(); }
+        }
+        return Api.json(200, sb.append(']').toString());
+    }
+
+    private static final String[] DOC_EXT = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "odt", "rtf", "csv", "epub"};
+
+    static Api.Res documents(Context c) {
+        StringBuilder where = new StringBuilder();
+        String[] args = new String[DOC_EXT.length];
+        for (int i = 0; i < DOC_EXT.length; i++) {
+            if (i > 0) where.append(" OR ");
+            where.append(MediaStore.Files.FileColumns.DATA).append(" LIKE ?");
+            args[i] = "%." + DOC_EXT[i];
+        }
+        StringBuilder sb = new StringBuilder("[");
+        Cursor cu = c.getContentResolver().query(MediaStore.Files.getContentUri("external"),
+                new String[]{MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.DATA, MediaStore.Files.FileColumns.SIZE, MediaStore.Files.FileColumns.DATE_MODIFIED},
+                where.toString(), args, MediaStore.Files.FileColumns.DATE_MODIFIED + " DESC");
+        boolean first = true;
+        if (cu != null) {
+            try {
+                int n = 0;
+                while (cu.moveToNext() && n++ < 5000) {
+                    String p = cu.getString(1);
+                    if (p == null) continue;
+                    String name = new File(p).getName();
+                    int dot = name.lastIndexOf('.');
+                    String ext = dot >= 0 ? name.substring(dot + 1).toLowerCase(Locale.US) : "";
+                    if (!first) sb.append(',');
+                    first = false;
+                    sb.append("{\"id\":").append(cu.getLong(0)).append(",\"name\":").append(q(name)).append(",\"ext\":").append(q(ext))
+                            .append(",\"size\":").append(cu.getLong(2)).append(",\"date\":\"").append(iso(cu.getLong(3) * 1000L)).append("\"}");
+                }
+            } finally { cu.close(); }
+        }
+        return Api.json(200, sb.append(']').toString());
+    }
+
+    /** real file of a MediaStore row (kind: photos, videos, music, documents) */
+    static File mediaPath(Context c, String kind, long id) {
+        Uri uri = kind.equals("photos") ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                : kind.equals("videos") ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                : kind.equals("music") ? MediaStore.Audio.Media.EXTERNAL_CONTENT_URI : MediaStore.Files.getContentUri("external");
+        Cursor cu = c.getContentResolver().query(uri, new String[]{"_data"}, "_id=?", new String[]{String.valueOf(id)}, null);
+        if (cu == null) return null;
+        try { return cu.moveToFirst() && cu.getString(0) != null ? new File(cu.getString(0)) : null; } finally { cu.close(); }
+    }
+
+    /* ---------- delete / new folder ---------- */
+    private static boolean deleteTree(File f) {
+        if (f.isDirectory()) {
+            File[] k = f.listFiles();
+            if (k != null) for (File x : k) deleteTree(x);
+        }
+        return f.delete();
+    }
+
+    static Api.Res delete(Context c, String body, Api.Resolver res) throws Exception {
+        JSONObject o = new JSONObject(body);
+        String kind = o.optString("kind", "");
+        JSONArray ids = o.optJSONArray("ids");
+        if (ids == null) return Api.err(400, "لا عناصر للحذف.");
+        int n = 0;
+        ContentResolver r = c.getContentResolver();
+        for (int i = 0; i < ids.length(); i++) {
+            if (kind.equals("files")) {
+                File f = res.resolve(ids.optString(i, ""));
+                if (f != null && f.exists() && !f.equals(res.resolve("/")) && deleteTree(f)) n++;
+            } else if (kind.equals("contacts")) {
+                n += r.delete(ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, ids.optLong(i)), null, null) > 0 ? 1 : 0;
+            } else if (kind.equals("photos") || kind.equals("videos") || kind.equals("documents")) {
+                long id = ids.optLong(i);
+                File f = mediaPath(c, kind, id);
+                boolean ok = f == null || !f.exists() || f.delete();
+                Uri base = kind.equals("photos") ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                        : kind.equals("videos") ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Files.getContentUri("external");
+                try { r.delete(ContentUris.withAppendedId(base, id), null, null); } catch (Throwable e) { /* the row may already be gone */ }
+                if (ok) n++;
+            }
+        }
+        return Api.json(200, "{\"ok\":true,\"deleted\":" + n + "}");
+    }
+
+    static Api.Res mkdir(String body, Api.Resolver res) throws Exception {
+        File f = res.resolve(new JSONObject(body).optString("path", ""));
+        if (f == null) return Api.err(400, "مسار غير مسموح.");
+        if (f.isDirectory() || f.mkdirs()) return Api.json(200, "{\"ok\":true}");
+        return Api.err(400, "تعذّر إنشاء المجلد.");
+    }
+}

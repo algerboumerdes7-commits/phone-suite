@@ -41,6 +41,12 @@ final class Api {
 
     static final long MAX_BODY = 24L * 1024 * 1024;
 
+    interface Resolver { File resolve(String web); }
+
+    private static final Resolver RESOLVER = new Resolver() {
+        public File resolve(String web) { return Api.resolve(web); }
+    };
+
     static final class Res {
         final int status;
         final String ctype;
@@ -48,7 +54,7 @@ final class Api {
         Res(int status, String ctype, byte[] body) { this.status = status; this.ctype = ctype; this.body = body; }
     }
 
-    private static final Pattern MEDIA = Pattern.compile("^/api/(photos|videos)/(\\d+)/(thumb|file)$");
+    private static final Pattern MEDIA = Pattern.compile("^/api/(photos|videos|music|documents)/(\\d+)/(thumb|file|stream)$");
     private static int fails = 0;
     private static long lockUntil = 0;
 
@@ -101,8 +107,14 @@ final class Api {
             if (path.equals("/api/device")) return device(c);
             if (path.equals("/api/photos")) return photos(c);
             if (path.equals("/api/videos")) return videos(c);
+            if (path.equals("/api/music")) return Data.music(c);
+            if (path.equals("/api/documents")) return Data.documents(c);
+            if (path.equals("/api/contacts")) return method.equals("POST") ? Data.saveContact(c, body) : Data.contacts(c);
+            if (path.equals("/api/clipboard")) return method.equals("POST") ? Data.clipSet(c, body) : Data.clipGet(c);
+            if (path.equals("/api/delete") && method.equals("POST")) return Data.delete(c, body, RESOLVER);
+            if (path.equals("/api/files/mkdir") && method.equals("POST")) return Data.mkdir(body, RESOLVER);
             Matcher m = MEDIA.matcher(path);
-            if (m.matches()) return mediaFile(c, m.group(1).equals("videos"), Long.parseLong(m.group(2)), m.group(3).equals("thumb"));
+            if (m.matches()) return mediaFile(c, m.group(1), Long.parseLong(m.group(2)), m.group(3).equals("thumb"));
             if (path.equals("/api/files")) return files(query(q, "path"));
             if (path.equals("/api/files/file")) return fileBytes(query(q, "path"));
             if (path.equals("/api/files/thumb")) return fileThumb(query(q, "path"));
@@ -150,8 +162,8 @@ final class Api {
                 ",\"charging\":" + charging + ",\"ip\":\"\"" +
                 ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
                 ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
-                ",\"features\":{\"messages\":false,\"contacts\":false,\"calls\":false,\"music\":false,\"documents\":false," +
-                "\"notifications\":false,\"clipboard\":false,\"apps\":false,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":false,\"power\":false,\"camera\":false}}";
+                ",\"features\":{\"messages\":false,\"contacts\":true,\"calls\":false,\"music\":true,\"documents\":true," +
+                "\"notifications\":false,\"clipboard\":true,\"apps\":false,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":false,\"power\":false,\"camera\":false}}";
         return json(200, j);
     }
 
@@ -216,17 +228,10 @@ final class Api {
         return json(200, sb.append(']').toString());
     }
 
-    private static File mediaPath(Context c, boolean video, long id) {
-        Cursor cu = c.getContentResolver().query(video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                new String[]{MediaStore.MediaColumns.DATA}, MediaStore.MediaColumns._ID + "=?", new String[]{String.valueOf(id)}, null);
-        if (cu == null) return null;
-        try { return cu.moveToFirst() ? new File(cu.getString(0)) : null; } finally { cu.close(); }
-    }
-
-    private static Res mediaFile(Context c, boolean video, long id, boolean thumb) {
-        File f = mediaPath(c, video, id);
+    private static Res mediaFile(Context c, String kind, long id, boolean thumb) {
+        File f = Data.mediaPath(c, kind, id);
         if (f == null || !f.isFile()) return err(404, "غير موجود.");
-        if (thumb && video) return err(501, "مصغّرات الفيديو غير مدعومة بعد.");
+        if (thumb && !kind.equals("photos")) return err(501, "المصغّرات متاحة للصور فقط.");
         if (thumb) {
             byte[] t = makeThumb(f, 240);
             if (t != null) return new Res(200, "image/jpeg; thumb=1", t);
@@ -237,7 +242,7 @@ final class Api {
 
     /* ---------- files ---------- */
     /** web path ("/DCIM/Camera") -> real file under the shared storage, or null when it points outside it */
-    private static File resolve(String web) {
+    static File resolve(String web) {
         try {
             if (web == null || web.isEmpty()) web = "/";
             for (String seg : web.split("/")) if (seg.equals("..")) return null;

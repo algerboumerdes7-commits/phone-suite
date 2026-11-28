@@ -95,10 +95,11 @@ public class MainActivity extends Activity {
 
         perm = text("", 14, false);
         root.addView(perm);
-        root.addView(button("منح صلاحية الملفات والصور", new View.OnClickListener() {
+        root.addView(button("منح الصلاحيات (الملفات وجهات الاتصال)", new View.OnClickListener() {
             public void onClick(View v) {
                 if (Build.VERSION.SDK_INT >= 23)
-                    requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+                    requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                            Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS}, 1);
             }
         }));
         root.addView(button("السماح بالعمل في الخلفية (مهم)", new View.OnClickListener() {
@@ -140,6 +141,10 @@ public class MainActivity extends Activity {
         return Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
     }
 
+    private boolean hasContacts() {
+        return Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private void refresh() {
         String s;
         switch (RelayService.state) {
@@ -149,7 +154,7 @@ public class MainActivity extends Activity {
             default: s = "الخدمة متوقفة.";
         }
         status.setText(s);
-        perm.setText("صلاحية الملفات: " + (hasStorage() ? "ممنوحة" : "غير ممنوحة") + "\nالعمل في الخلفية: " + (ignoringBattery() ? "مسموح" : "غير مسموح"));
+        perm.setText("صلاحية الملفات: " + (hasStorage() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية جهات الاتصال: " + (hasContacts() ? "ممنوحة" : "غير ممنوحة") + "\nالعمل في الخلفية: " + (ignoringBattery() ? "مسموح" : "غير مسموح"));
     }
 
     @Override protected void onResume() { super.onResume(); h.post(tick); }
