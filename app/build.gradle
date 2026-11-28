@@ -1,0 +1,32 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'org.phonesuite.helper'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'org.phonesuite.helper'
+        minSdk 23
+        targetSdk 28      // keeps the old simple storage rules (Android 6 .. 9 behaviour) on every phone
+        versionCode 1
+        versionName '2026.11.28.1'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

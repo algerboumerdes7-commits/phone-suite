@@ -1,0 +1,39 @@
+package org.phonesuite.helper;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import java.security.SecureRandom;
+
+/** Saved settings: relay address, relay token, pairing PIN and this phone's id. */
+final class Prefs {
+    private Prefs() {}
+
+    static SharedPreferences p(Context c) {
+        return c.getSharedPreferences("phonesuite", Context.MODE_PRIVATE);
+    }
+
+    static String url(Context c) { return p(c).getString("url", ""); }
+    static String token(Context c) { return p(c).getString("token", ""); }
+
+    static String pin(Context c) {
+        String v = p(c).getString("pin", "");
+        if (v.length() != 6) v = newPin(c);
+        return v;
+    }
+
+    static String newPin(Context c) {
+        String v = String.valueOf(100000 + new SecureRandom().nextInt(900000));
+        p(c).edit().putString("pin", v).apply();
+        return v;
+    }
+
+    static String clientId(Context c) {
+        String v = p(c).getString("cid", "");
+        if (v.isEmpty()) {
+            v = "android-" + Long.toString(Math.abs(new SecureRandom().nextLong()), 36);
+            p(c).edit().putString("cid", v).apply();
+        }
+        return v;
+    }
+}

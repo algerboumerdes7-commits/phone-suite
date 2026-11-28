@@ -1,0 +1,255 @@
+package org.phonesuite.helper;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.util.Base64;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Keeps the phone connected to the relay (the same long-poll the Windows helper uses) and answers the web page's requests.
+ * Runs as a foreground service so Android does not stop it when the screen is off.
+ */
+public class RelayService extends Service {
+    static final String ACTION_STOP = "org.phonesuite.helper.STOP";
+    static final int CHUNK = 180000;
+    private static final String CHANNEL = "phonesuite";
+
+    /** 0 stopped, 1 connected, 2 error, 3 connecting */
+    static volatile int state = 0;
+    static volatile String msg = "";
+
+    private volatile boolean running = false;
+    private Thread loop;
+    private ExecutorService pool;
+    private PowerManager.WakeLock wl;
+    private WifiManager.WifiLock wfl;
+    private String base, token, cid;
+    private int ctr = 0;
+
+    private static final class Stash {
+        final byte[] data; final String ctype; final int status; final long exp;
+        Stash(byte[] d, String c, int s) { data = d; ctype = c; status = s; exp = System.currentTimeMillis() + 120000; }
+    }
+    private final Map<String, Stash> stash = new HashMap<String, Stash>();
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (running) return START_STICKY;
+        base = Prefs.url(this).trim();
+        while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+        token = Prefs.token(this).trim();
+        cid = Prefs.clientId(this);
+        startForeground(1, notification("جارٍ الاتصال بالمرحّل…"));
+        if (base.isEmpty() || token.isEmpty()) {
+            state = 2;
+            msg = "اكتب عنوان المرحّل والرمز ثم ابدأ الخدمة.";
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        running = true;
+        state = 3;
+        msg = "جارٍ الاتصال بالمرحّل…";
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "phonesuite:relay");
+        wl.setReferenceCounted(false);
+        wl.acquire();
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            wfl = wm.createWifiLock(WifiManager.WIFI_MODE_FULL, "phonesuite:relay");
+            wfl.setReferenceCounted(false);
+            wfl.acquire();
+        } catch (Throwable e) { wfl = null; }
+        pool = Executors.newFixedThreadPool(4);
+        loop = new Thread(new Runnable() { public void run() { pollLoop(); } }, "relay-poll");
+        loop.start();
+        return START_STICKY;
+    }
+
+    @Override public void onDestroy() {
+        running = false;
+        state = 0;
+        msg = "الخدمة متوقفة.";
+        if (pool != null) pool.shutdownNow();
+        if (loop != null) loop.interrupt();
+        try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable e) { /* ignore */ }
+        try { if (wfl != null && wfl.isHeld()) wfl.release(); } catch (Throwable e) { /* ignore */ }
+        super.onDestroy();
+    }
+
+    private Notification notification(String text) {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
+        Notification.Builder b;
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "PhoneSuite", NotificationManager.IMPORTANCE_LOW));
+            b = new Notification.Builder(this, CHANNEL);
+        } else {
+            b = new Notification.Builder(this);
+        }
+        return b.setContentTitle("PhoneSuite Helper").setContentText(text)
+                .setSmallIcon(android.R.drawable.stat_notify_sync).setContentIntent(pi).setOngoing(true).build();
+    }
+
+    /* ---------- network ---------- */
+    private static final class HttpErr extends Exception {
+        final int code;
+        HttpErr(int c) { super("HTTP " + c); code = c; }
+    }
+
+    private String post(String path, String body, int readMs) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
+        try {
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(readMs);
+            c.setRequestProperty("Authorization", "Bearer " + token);
+            c.setRequestProperty("Content-Type", "application/json");
+            byte[] b = body.getBytes("UTF-8");
+            c.setFixedLengthStreamingMode(b.length);
+            OutputStream os = c.getOutputStream();
+            os.write(b);
+            os.close();
+            int code = c.getResponseCode();
+            if (code >= 400) throw new HttpErr(code);
+            InputStream in = c.getInputStream();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] t = new byte[8192];
+            int k;
+            while ((k = in.read(t)) > 0) bo.write(t, 0, k);
+            in.close();
+            return bo.toString("UTF-8");
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private void pollLoop() {
+        int fails = 0;
+        String pollBody = "{\"role\":\"android\",\"client_id\":" + JSONObject.quote(cid) + "}";
+        while (running) {
+            try {
+                String r = post("/device/poll", pollBody, 40000);
+                if (state != 1) { state = 1; msg = "متصل بالمرحّل."; }
+                fails = 0;
+                JSONArray cs = new JSONObject(r).optJSONArray("commands");
+                if (cs != null) for (int i = 0; i < cs.length(); i++) {
+                    final JSONObject cmd = cs.getJSONObject(i);
+                    pool.execute(new Runnable() { public void run() { handle(cmd); } });
+                }
+            } catch (HttpErr e) {
+                state = 2;
+                msg = e.code == 401 ? "رمز المرحّل (token) غير صحيح." : "المرحّل ردّ بالحالة " + e.code + ".";
+                fails++;
+                pause(fails < 5 ? 3000 : 15000);
+            } catch (InterruptedException e) {
+                return;
+            } catch (Throwable e) {
+                if (!running) return;
+                state = 2;
+                msg = "تعذّر الاتصال بالمرحّل: " + e;
+                fails++;
+                pause(fails < 5 ? 3000 : 15000);
+            }
+        }
+    }
+
+    private void pause(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
+
+    /* ---------- commands from the page ---------- */
+    private void respond(String rid, boolean ok, JSONObject payload, String err) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("role", "android");
+            o.put("request_id", rid);
+            o.put("success", ok);
+            if (payload != null) o.put("payload", payload);
+            if (err != null) o.put("error", err);
+            String s = o.toString();
+            for (int t = 0; t < 3; t++) {
+                try { post("/device/respond", s, 15000); return; } catch (Exception e) { pause(500); }
+            }
+        } catch (Exception e) { /* nothing more to do */ }
+    }
+
+    private void sendChunk(String rid, int status, String ctype, String id, byte[] d, long off) throws Exception {
+        int n = (int) Math.min(CHUNK, d.length - off);
+        JSONObject p = new JSONObject();
+        p.put("status", status);
+        p.put("ctype", ctype == null ? "" : ctype);
+        p.put("total", d.length);
+        p.put("off", off);
+        p.put("more", off + n < d.length);
+        p.put("id", id);
+        p.put("b64", Base64.encodeToString(d, (int) off, n, Base64.NO_WRAP));
+        respond(rid, true, p, null);
+    }
+
+    private void handle(JSONObject cmd) {
+        String rid = cmd.optString("request_id", "");
+        try {
+            String act = cmd.optString("action", "");
+            JSONObject pl = cmd.optJSONObject("payload");
+            if (rid.isEmpty() || pl == null) { respond(rid, false, null, "طلب غير صالح."); return; }
+            if (act.equals("chunk")) {
+                String id = pl.optString("id", "");
+                long off = Long.parseLong(pl.optString("off", "0"));
+                Stash s;
+                synchronized (stash) { s = stash.get(id); }
+                if (s == null || off < 0 || off >= s.data.length) { respond(rid, false, null, "انتهت صلاحية هذا الجزء. أعد الطلب."); return; }
+                sendChunk(rid, 200, "", id, s.data, off);
+                if (off + CHUNK >= s.data.length) synchronized (stash) { stash.remove(id); }
+            } else if (act.equals("http")) {
+                String method = pl.optString("method", "GET"), path = pl.optString("path", ""), pin = pl.optString("pin", ""), body = pl.optString("body", "");
+                if (!path.startsWith("/api/") || path.length() > 1500 || path.indexOf(' ') >= 0 || path.indexOf('\n') >= 0) { respond(rid, false, null, "طلب غير صالح."); return; }
+                if (path.startsWith("/api/files/upload") || path.contains("/stream") || path.startsWith("/api/screen") || path.startsWith("/api/camera")) {
+                    respond(rid, false, null, "هذه الميزة (بث أو رفع) غير مدعومة عبر الإنترنت."); return;
+                }
+                Api.Res r = Api.handle(this, method, path, pin, body);
+                if (r.body.length <= CHUNK) { sendChunk(rid, r.status, r.ctype, "", r.body, 0); return; }
+                String id = System.currentTimeMillis() + "-" + (++ctr);
+                synchronized (stash) {
+                    long now = System.currentTimeMillis();
+                    for (Iterator<Map.Entry<String, Stash>> it = stash.entrySet().iterator(); it.hasNext(); ) if (it.next().getValue().exp < now) it.remove();
+                    if (stash.size() >= 8) { respond(rid, false, null, "الجهاز مشغول بتحويل ملفات كبيرة. أعد المحاولة بعد قليل."); return; }
+                    stash.put(id, new Stash(r.body, r.ctype, r.status));
+                }
+                sendChunk(rid, r.status, r.ctype, id, r.body, 0);
+            } else {
+                respond(rid, false, null, "أمر غير معروف.");
+            }
+        } catch (Throwable e) {
+            respond(rid, false, null, "خطأ في الهاتف: " + e);
+        }
+    }
+}

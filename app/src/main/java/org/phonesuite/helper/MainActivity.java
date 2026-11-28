@@ -1,0 +1,157 @@
+package org.phonesuite.helper;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+/** One simple screen: relay address + token, the pairing PIN, start/stop, and the two Android permissions that matter. */
+public class MainActivity extends Activity {
+    private EditText url, token;
+    private TextView status, pin, perm;
+    private final Handler h = new Handler();
+    private final Runnable tick = new Runnable() {
+        public void run() { refresh(); h.postDelayed(this, 1000); }
+    };
+
+    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+
+    private TextView text(String s, int sp, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setGravity(Gravity.START);
+        if (bold) t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
+        t.setPadding(0, dp(6), 0, dp(2));
+        return t;
+    }
+
+    private EditText field(String hint, String value, boolean secret) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setText(value);
+        e.setSingleLine(true);
+        e.setInputType(secret ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD) : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI));
+        e.setTextDirection(View.TEXT_DIRECTION_LTR);
+        return e;
+    }
+
+    private Button button(String label, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(16), dp(16), dp(24));
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        root.addView(text("PhoneSuite Helper", 22, true));
+        root.addView(text("يجعل هذا الهاتف يظهر في صفحة التحكم عبر المرحّل.", 14, false));
+
+        root.addView(text("عنوان المرحّل", 14, true));
+        url = field("https://xxxx.workers.dev", Prefs.url(this), false);
+        root.addView(url);
+        root.addView(text("رمز المرحّل (token)", 14, true));
+        token = field("", Prefs.token(this), true);
+        root.addView(token);
+
+        root.addView(text("رمز الاقتران (اكتبه في الصفحة)", 14, true));
+        pin = text(Prefs.pin(this), 30, true);
+        pin.setTextDirection(View.TEXT_DIRECTION_LTR);
+        root.addView(pin);
+        root.addView(button("رمز اقتران جديد", new View.OnClickListener() {
+            public void onClick(View v) { pin.setText(Prefs.newPin(MainActivity.this)); }
+        }));
+
+        status = text("", 16, true);
+        root.addView(status);
+        root.addView(button("بدء الخدمة", new View.OnClickListener() {
+            public void onClick(View v) { start(); }
+        }));
+        root.addView(button("إيقاف الخدمة", new View.OnClickListener() {
+            public void onClick(View v) { stopService(new Intent(MainActivity.this, RelayService.class)); }
+        }));
+
+        perm = text("", 14, false);
+        root.addView(perm);
+        root.addView(button("منح صلاحية الملفات والصور", new View.OnClickListener() {
+            public void onClick(View v) {
+                if (Build.VERSION.SDK_INT >= 23)
+                    requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+            }
+        }));
+        root.addView(button("السماح بالعمل في الخلفية (مهم)", new View.OnClickListener() {
+            public void onClick(View v) { allowBackground(); }
+        }));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(root);
+        setContentView(sv);
+    }
+
+    private void save() {
+        Prefs.p(this).edit().putString("url", url.getText().toString().trim()).putString("token", token.getText().toString().trim()).apply();
+    }
+
+    private void start() {
+        save();
+        Intent i = new Intent(this, RelayService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+    }
+
+    private boolean ignoringBattery() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        return pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private void allowBackground() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+        } catch (Throwable e) {
+            try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
+            catch (Throwable e2) { Toast.makeText(this, "افتح إعدادات البطارية يدوياً واستثنِ التطبيق.", Toast.LENGTH_LONG).show(); }
+        }
+    }
+
+    private boolean hasStorage() {
+        return Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void refresh() {
+        String s;
+        switch (RelayService.state) {
+            case 1: s = "✔ " + RelayService.msg; break;
+            case 2: s = "✖ " + RelayService.msg; break;
+            case 3: s = "… " + RelayService.msg; break;
+            default: s = "الخدمة متوقفة.";
+        }
+        status.setText(s);
+        perm.setText("صلاحية الملفات: " + (hasStorage() ? "ممنوحة" : "غير ممنوحة") + "\nالعمل في الخلفية: " + (ignoringBattery() ? "مسموح" : "غير مسموح"));
+    }
+
+    @Override protected void onResume() { super.onResume(); h.post(tick); }
+    @Override protected void onPause() { h.removeCallbacks(tick); save(); super.onPause(); }
+}

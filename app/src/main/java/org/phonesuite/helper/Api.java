@@ -1,0 +1,372 @@
+package org.phonesuite.helper;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Environment;
+import android.os.StatFs;
+import android.provider.MediaStore;
+import android.webkit.MimeTypeMap;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.net.URLDecoder;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * The phone's answer to the same HTTP-style requests the web page sends to PhoneHelper.exe
+ * (/api/ping, /api/device, /api/photos, /api/files ...). Requests arrive through the relay.
+ */
+final class Api {
+    private Api() {}
+
+    static final long MAX_BODY = 24L * 1024 * 1024;
+
+    static final class Res {
+        final int status;
+        final String ctype;
+        final byte[] body;
+        Res(int status, String ctype, byte[] body) { this.status = status; this.ctype = ctype; this.body = body; }
+    }
+
+    private static final Pattern MEDIA = Pattern.compile("^/api/(photos|videos)/(\\d+)/(thumb|file)$");
+    private static int fails = 0;
+    private static long lockUntil = 0;
+
+    static Res json(int st, String s) {
+        try { return new Res(st, "application/json; charset=utf-8", s.getBytes("UTF-8")); }
+        catch (Exception e) { return new Res(500, "text/plain", new byte[0]); }
+    }
+
+    static Res err(int st, String reason) {
+        return json(st, "{\"reason\":" + JSONObject.quote(reason) + "}");
+    }
+
+    private static String iso(long ms) {
+        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+        f.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return f.format(new Date(ms));
+    }
+
+    private static String query(String q, String key) {
+        if (q == null) return "";
+        for (String kv : q.split("&")) {
+            int e = kv.indexOf('=');
+            if (e > 0 && kv.substring(0, e).equals(key)) {
+                try { return URLDecoder.decode(kv.substring(e + 1), "UTF-8"); } catch (Exception x) { return ""; }
+            }
+        }
+        return "";
+    }
+
+    private static synchronized Res checkPin(Context c, String pin) {
+        long now = System.currentTimeMillis();
+        if (now < lockUntil) return err(401, "محاولات خاطئة كثيرة. انتظر دقيقة ثم أعد المحاولة.");
+        String real = Prefs.pin(c);
+        if (pin != null && pin.equals(real)) { fails = 0; return null; }
+        if (++fails >= 5) { fails = 0; lockUntil = now + 60000; }
+        return err(401, "رمز الاقتران غير صحيح.");
+    }
+
+    static Res handle(Context c, String method, String rawPath, String pin, String body) {
+        try {
+            Res bad = checkPin(c, pin);
+            if (bad != null) return bad;
+            String path = rawPath, q = "";
+            int i = rawPath.indexOf('?');
+            if (i >= 0) { path = rawPath.substring(0, i); q = rawPath.substring(i + 1); }
+
+            if (path.equals("/api/ping")) {
+                return json(200, "{\"app\":\"recover-helper\",\"name\":" + JSONObject.quote(deviceName()) + ",\"defaultOut\":\"\"}");
+            }
+            if (path.equals("/api/device")) return device(c);
+            if (path.equals("/api/photos")) return photos(c);
+            if (path.equals("/api/videos")) return videos(c);
+            Matcher m = MEDIA.matcher(path);
+            if (m.matches()) return mediaFile(c, m.group(1).equals("videos"), Long.parseLong(m.group(2)), m.group(3).equals("thumb"));
+            if (path.equals("/api/files")) return files(query(q, "path"));
+            if (path.equals("/api/files/file")) return fileBytes(query(q, "path"));
+            if (path.equals("/api/files/thumb")) return fileThumb(query(q, "path"));
+            return err(501, "هذه الميزة غير مدعومة بعد في تطبيق الهاتف.");
+        } catch (SecurityException e) {
+            return err(403, "الصلاحية مرفوضة. امنح التطبيق صلاحية الملفات من شاشته الرئيسية.");
+        } catch (Throwable e) {
+            return err(500, "خطأ في الهاتف: " + e);
+        }
+    }
+
+    private static String deviceName() {
+        String m = Build.MODEL == null ? "Android" : Build.MODEL;
+        String v = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER;
+        return m.toLowerCase(Locale.US).startsWith(v.toLowerCase(Locale.US)) || v.isEmpty() ? m : v + " " + m;
+    }
+
+    private static File root() { return Environment.getExternalStorageDirectory(); }
+
+    /* ---------- device ---------- */
+    private static Res device(Context c) {
+        int battery = -1;
+        boolean charging = false;
+        Intent b = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (b != null) {
+            int lv = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), sc = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+            if (lv >= 0 && sc > 0) battery = lv * 100 / sc;
+            int st = b.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+            charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL;
+        }
+        long total = 0, used = 0;
+        try {
+            StatFs fs = new StatFs(root().getPath());
+            total = fs.getTotalBytes();
+            used = total - fs.getAvailableBytes();
+        } catch (Throwable e) { /* no storage info */ }
+        long photoBytes = 0;
+        try { photoBytes = sumSize(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c); } catch (Throwable e) { /* no permission yet */ }
+        long videoBytes = 0;
+        try { videoBytes = sumSize(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, c); } catch (Throwable e) { /* no permission yet */ }
+        long other = Math.max(0, used - photoBytes - videoBytes);
+        String j = "{\"name\":" + JSONObject.quote(deviceName()) +
+                ",\"platform\":\"android\",\"osVersion\":" + JSONObject.quote(Build.VERSION.RELEASE) +
+                ",\"root\":false,\"battery\":" + (battery < 0 ? "null" : String.valueOf(battery)) +
+                ",\"charging\":" + charging + ",\"ip\":\"\"" +
+                ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
+                ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
+                ",\"features\":{\"messages\":false,\"contacts\":false,\"calls\":false,\"music\":false,\"documents\":false," +
+                "\"notifications\":false,\"clipboard\":false,\"apps\":false,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":false,\"power\":false,\"camera\":false}}";
+        return json(200, j);
+    }
+
+    private static long sumSize(android.net.Uri uri, Context c) {
+        long s = 0;
+        Cursor cu = c.getContentResolver().query(uri, new String[]{MediaStore.MediaColumns.SIZE}, null, null, null);
+        if (cu != null) {
+            try { while (cu.moveToNext()) s += cu.getLong(0); } finally { cu.close(); }
+        }
+        return s;
+    }
+
+    /* ---------- photos (MediaStore) ---------- */
+    private static Res photos(Context c) {
+        StringBuilder sb = new StringBuilder("[");
+        Cursor cu = c.getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                new String[]{MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE,
+                        MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED,
+                        MediaStore.Images.Media.WIDTH, MediaStore.Images.Media.HEIGHT},
+                null, null, MediaStore.Images.Media.DATE_ADDED + " DESC");
+        boolean first = true;
+        if (cu != null) {
+            try {
+                int n = 0;
+                while (cu.moveToNext() && n++ < 5000) {
+                    long taken = cu.getLong(3), added = cu.getLong(4) * 1000L;
+                    if (!first) sb.append(',');
+                    first = false;
+                    sb.append("{\"id\":").append(cu.getLong(0))
+                            .append(",\"name\":").append(JSONObject.quote(String.valueOf(cu.getString(1))))
+                            .append(",\"size\":").append(cu.getLong(2))
+                            .append(",\"date\":\"").append(iso(taken > 0 ? taken : added)).append('"')
+                            .append(",\"w\":").append(cu.getInt(5)).append(",\"h\":").append(cu.getInt(6)).append('}');
+                }
+            } finally { cu.close(); }
+        }
+        return json(200, sb.append(']').toString());
+    }
+
+    private static Res videos(Context c) {
+        StringBuilder sb = new StringBuilder("[");
+        Cursor cu = c.getContentResolver().query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                new String[]{MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.SIZE,
+                        MediaStore.Video.Media.DATE_TAKEN, MediaStore.Video.Media.DATE_ADDED, MediaStore.Video.Media.DURATION},
+                null, null, MediaStore.Video.Media.DATE_ADDED + " DESC");
+        boolean first = true;
+        if (cu != null) {
+            try {
+                int n = 0;
+                while (cu.moveToNext() && n++ < 3000) {
+                    long taken = cu.getLong(3), added = cu.getLong(4) * 1000L;
+                    if (!first) sb.append(',');
+                    first = false;
+                    sb.append("{\"id\":").append(cu.getLong(0))
+                            .append(",\"name\":").append(JSONObject.quote(String.valueOf(cu.getString(1))))
+                            .append(",\"size\":").append(cu.getLong(2))
+                            .append(",\"date\":\"").append(iso(taken > 0 ? taken : added)).append('"')
+                            .append(",\"seconds\":").append(cu.getLong(5) / 1000).append('}');
+                }
+            } finally { cu.close(); }
+        }
+        return json(200, sb.append(']').toString());
+    }
+
+    private static File mediaPath(Context c, boolean video, long id) {
+        Cursor cu = c.getContentResolver().query(video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                new String[]{MediaStore.MediaColumns.DATA}, MediaStore.MediaColumns._ID + "=?", new String[]{String.valueOf(id)}, null);
+        if (cu == null) return null;
+        try { return cu.moveToFirst() ? new File(cu.getString(0)) : null; } finally { cu.close(); }
+    }
+
+    private static Res mediaFile(Context c, boolean video, long id, boolean thumb) {
+        File f = mediaPath(c, video, id);
+        if (f == null || !f.isFile()) return err(404, "غير موجود.");
+        if (thumb && video) return err(501, "مصغّرات الفيديو غير مدعومة بعد.");
+        if (thumb) {
+            byte[] t = makeThumb(f, 240);
+            if (t != null) return new Res(200, "image/jpeg; thumb=1", t);
+            if (f.length() > (2 << 20)) return err(415, "تعذّر إنشاء مصغّرة لهذه الصورة.");
+        }
+        return sendFile(f);
+    }
+
+    /* ---------- files ---------- */
+    /** web path ("/DCIM/Camera") -> real file under the shared storage, or null when it points outside it */
+    private static File resolve(String web) {
+        try {
+            if (web == null || web.isEmpty()) web = "/";
+            for (String seg : web.split("/")) if (seg.equals("..")) return null;
+            File base = root().getCanonicalFile();
+            File f = new File(base, web).getCanonicalFile();
+            String bp = base.getPath(), fp = f.getPath();
+            return fp.equals(bp) || fp.startsWith(bp + File.separator) ? f : null;
+        } catch (Exception e) { return null; }
+    }
+
+    private static Res files(String web) {
+        File d = resolve(web);
+        if (d == null) return err(400, "مسار غير مسموح.");
+        File[] list = d.listFiles();
+        if (list == null) return err(404, "تعذّر فتح هذا المجلد (تحقق من صلاحية الملفات).");
+        Arrays.sort(list, new Comparator<File>() {
+            public int compare(File a, File b) {
+                if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
+                return a.getName().compareToIgnoreCase(b.getName());
+            }
+        });
+        StringBuilder sb = new StringBuilder("{\"path\":").append(JSONObject.quote(web.isEmpty() ? "/" : web)).append(",\"entries\":[");
+        boolean first = true;
+        for (File f : list) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append("{\"name\":").append(JSONObject.quote(f.getName()))
+                    .append(",\"dir\":").append(f.isDirectory())
+                    .append(",\"size\":").append(f.isDirectory() ? 0 : f.length())
+                    .append(",\"date\":\"").append(iso(f.lastModified())).append("\"}");
+        }
+        return json(200, sb.append("]}").toString());
+    }
+
+    private static Res fileBytes(String web) {
+        File f = resolve(web);
+        if (f == null) return err(400, "مسار غير مسموح.");
+        if (!f.isFile()) return err(404, "غير موجود.");
+        return sendFile(f);
+    }
+
+    private static Res fileThumb(String web) {
+        File f = resolve(web);
+        if (f == null) return err(400, "مسار غير مسموح.");
+        if (!f.isFile()) return err(404, "غير موجود.");
+        byte[] t = makeThumb(f, 240);
+        if (t != null) return new Res(200, "image/jpeg; thumb=1", t);
+        if (f.length() > (2 << 20)) return err(415, "تعذّر إنشاء مصغّرة لهذه الصورة.");
+        return sendFile(f);
+    }
+
+    private static String mime(File f) {
+        String n = f.getName(), ext = n.lastIndexOf('.') >= 0 ? n.substring(n.lastIndexOf('.') + 1).toLowerCase(Locale.US) : "";
+        String m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+        return m == null ? "application/octet-stream" : m;
+    }
+
+    private static Res sendFile(File f) {
+        long len = f.length();
+        if (len > MAX_BODY) return err(413, "الملف أكبر من 24 ميغابايت، وهذا أقصى حجم للنقل عبر الإنترنت.");
+        try {
+            FileInputStream in = new FileInputStream(f);
+            try {
+                byte[] buf = new byte[(int) len];
+                int off = 0;
+                while (off < buf.length) {
+                    int k = in.read(buf, off, buf.length - off);
+                    if (k < 0) break;
+                    off += k;
+                }
+                if (off != buf.length) buf = Arrays.copyOf(buf, off);
+                return new Res(200, mime(f), buf);
+            } finally { in.close(); }
+        } catch (SecurityException e) {
+            throw e;
+        } catch (Exception e) {
+            return err(404, "تعذّر قراءة الملف.");
+        }
+    }
+
+    /* ---------- thumbnails ---------- */
+    private static boolean isPicture(File f) {
+        String n = f.getName().toLowerCase(Locale.US);
+        return n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".gif") || n.endsWith(".bmp") || n.endsWith(".webp");
+    }
+
+    /** small JPEG (longest side maxd), turned upright by the EXIF orientation; null when it is not a readable picture */
+    static byte[] makeThumb(File f, int maxd) {
+        if (!isPicture(f)) return null;
+        Bitmap bm = null, sc = null, rot = null;
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getPath(), o);
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+            int s = 1;
+            while (Math.max(o.outWidth, o.outHeight) / (s * 2) >= maxd) s *= 2;
+            BitmapFactory.Options d = new BitmapFactory.Options();
+            d.inSampleSize = s;
+            bm = BitmapFactory.decodeFile(f.getPath(), d);
+            if (bm == null) return null;
+            int w = bm.getWidth(), h = bm.getHeight(), big = Math.max(w, h);
+            if (big > maxd) {
+                float k = (float) maxd / big;
+                sc = Bitmap.createScaledBitmap(bm, Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), true);
+            } else sc = bm;
+            int deg = 0;
+            try {
+                int ori = new ExifInterface(f.getPath()).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                if (ori == ExifInterface.ORIENTATION_ROTATE_90) deg = 90;
+                else if (ori == ExifInterface.ORIENTATION_ROTATE_180) deg = 180;
+                else if (ori == ExifInterface.ORIENTATION_ROTATE_270) deg = 270;
+            } catch (Throwable e) { /* no EXIF */ }
+            Bitmap out = sc;
+            if (deg != 0) {
+                Matrix mx = new Matrix();
+                mx.postRotate(deg);
+                rot = Bitmap.createBitmap(sc, 0, 0, sc.getWidth(), sc.getHeight(), mx, true);
+                out = rot;
+            }
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            out.compress(Bitmap.CompressFormat.JPEG, 80, bo);
+            return bo.toByteArray();
+        } catch (Throwable e) {
+            return null;
+        } finally {
+            if (rot != null) rot.recycle();
+            if (sc != null && sc != bm) sc.recycle();
+            if (bm != null) bm.recycle();
+        }
+    }
+}
