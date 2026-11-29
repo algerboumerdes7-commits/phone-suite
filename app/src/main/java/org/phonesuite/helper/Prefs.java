@@ -14,6 +14,10 @@ final class Prefs {
     }
 
     static String url(Context c) { return p(c).getString("url", ""); }
+    static String session(Context c) {
+        String v = p(c).getString("session", "main").trim().replaceAll("[^A-Za-z0-9_.-]", "");
+        return v.isEmpty() ? "main" : v;
+    }
     static String token(Context c) { return p(c).getString("token", ""); }
 
     static String pin(Context c) {

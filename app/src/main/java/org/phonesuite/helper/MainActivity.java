@@ -23,7 +23,7 @@ import android.widget.Toast;
 
 /** One simple screen: relay address + token, the pairing PIN, start/stop, and the two Android permissions that matter. */
 public class MainActivity extends Activity {
-    private EditText url, token;
+    private EditText url, token, session;
     private TextView status, pin, perm;
     private final Handler h = new Handler();
     private final Runnable tick = new Runnable() {
@@ -75,6 +75,9 @@ public class MainActivity extends Activity {
         root.addView(text("رمز المرحّل (token)", 14, true));
         token = field("", Prefs.token(this), true);
         root.addView(token);
+        root.addView(text("اسم الجلسة (يجب أن يكون مختلفاً لكل جهاز)", 14, true));
+        session = field("main", Prefs.session(this), false);
+        root.addView(session);
 
         root.addView(text("رمز الاقتران (اكتبه في الصفحة)", 14, true));
         pin = text(Prefs.pin(this), 30, true);
@@ -119,7 +122,7 @@ public class MainActivity extends Activity {
     }
 
     private void save() {
-        Prefs.p(this).edit().putString("url", url.getText().toString().trim()).putString("token", token.getText().toString().trim()).apply();
+        Prefs.p(this).edit().putString("url", url.getText().toString().trim()).putString("token", token.getText().toString().trim()).putString("session", session.getText().toString().trim()).apply();
     }
 
     private void start() {

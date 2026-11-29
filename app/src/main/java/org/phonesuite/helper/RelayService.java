@@ -47,7 +47,7 @@ public class RelayService extends Service {
     private ExecutorService pool;
     private PowerManager.WakeLock wl;
     private WifiManager.WifiLock wfl;
-    private String base, token, cid;
+    private String base, token, cid, sess;
     private int ctr = 0;
 
     private static final class Stash {
@@ -73,6 +73,7 @@ public class RelayService extends Service {
         while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
         token = Prefs.token(this).trim();
         cid = Prefs.clientId(this);
+        sess = Prefs.session(this);
         startForeground(1, notification("جارٍ الاتصال بالمرحّل…"));
         if (base.isEmpty() || token.isEmpty()) {
             state = 2;
@@ -134,7 +135,7 @@ public class RelayService extends Service {
     }
 
     private String post(String path, String body, int readMs) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
+        HttpURLConnection c = (HttpURLConnection) new URL(base + path + "?session=" + sess).openConnection();
         if (c instanceof HttpsURLConnection) ((HttpsURLConnection) c).setSSLSocketFactory(Tls.get(this));
         try {
             c.setRequestMethod("POST");
@@ -164,7 +165,7 @@ public class RelayService extends Service {
 
     private void pollLoop() {
         int fails = 0;
-        String pollBody = "{\"role\":\"android\",\"client_id\":" + JSONObject.quote(cid) + "}";
+        String pollBody = "{\"role\":\"android\",\"client_id\":" + JSONObject.quote(cid) + ",\"name\":" + JSONObject.quote(deviceName()) + "}";
         while (running) {
             try {
                 String r = post("/device/poll", pollBody, 40000);
@@ -190,6 +191,14 @@ public class RelayService extends Service {
                 pause(fails < 5 ? 3000 : 15000);
             }
         }
+    }
+
+    private static String deviceName() {
+        String m = android.os.Build.MODEL == null ? "" : android.os.Build.MODEL.trim();
+        String b = android.os.Build.MANUFACTURER == null ? "" : android.os.Build.MANUFACTURER.trim();
+        if (!m.isEmpty() && !b.isEmpty() && !m.toLowerCase().startsWith(b.toLowerCase())) m = b + " " + m;
+        if (m.isEmpty()) m = "Android";
+        return m.length() > 40 ? m.substring(0, 40) : m;
     }
 
     private void pause(long ms) {
