@@ -11,12 +11,15 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.ContactsContract;
+import android.media.MediaScannerConnection;
 import android.provider.MediaStore;
+import android.util.Base64;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.RandomAccessFile;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -311,5 +314,38 @@ final class Data {
         if (f == null) return Api.err(400, "مسار غير مسموح.");
         if (f.isDirectory() || f.mkdirs()) return Api.json(200, "{\"ok\":true}");
         return Api.err(400, "تعذّر إنشاء المجلد.");
+    }
+
+    /** One piece of an upload from the page. The pieces are collected in "name.phsuite.part" and renamed after the last one. */
+    static Api.Res uploadChunk(Context c, String body, Api.Resolver res) throws Exception {
+        JSONObject o = new JSONObject(body);
+        String web = o.optString("path", "");
+        long off = o.optLong("off", 0);
+        boolean last = o.optBoolean("last", false);
+        byte[] d = Base64.decode(o.optString("b64", ""), Base64.DEFAULT);
+        File f = res.resolve(web);
+        if (f == null || web.endsWith("/") || f.getName().isEmpty()) return Api.err(400, "مسار غير مسموح.");
+        File dir = f.getParentFile();
+        if (dir == null || !dir.isDirectory()) return Api.err(404, "المجلد الهدف غير موجود.");
+        File part = new File(dir, f.getName() + ".phsuite.part");
+        RandomAccessFile raf = new RandomAccessFile(part, "rw");
+        try {
+            if (off == 0) raf.setLength(0);
+            else if (raf.length() != off) return Api.err(409, "ترتيب أجزاء الرفع غير صحيح. أعد رفع الملف.");
+            raf.seek(off);
+            raf.write(d);
+        } finally { raf.close(); }
+        String finalName = f.getName();
+        if (last) {
+            File t = f;
+            String nm = f.getName();
+            int dot = nm.lastIndexOf('.');
+            String stem = dot > 0 ? nm.substring(0, dot) : nm, ext = dot > 0 ? nm.substring(dot) : "";
+            for (int n = 1; t.exists(); n++) t = new File(dir, stem + " (" + n + ")" + ext);
+            if (!part.renameTo(t)) return Api.err(500, "تعذّر حفظ الملف في الهاتف.");
+            finalName = t.getName();
+            try { MediaScannerConnection.scanFile(c, new String[]{t.getPath()}, null, null); } catch (Throwable e) { /* gallery refresh is optional */ }
+        }
+        return Api.json(200, "{\"ok\":true,\"name\":" + q(finalName) + "}");
     }
 }
