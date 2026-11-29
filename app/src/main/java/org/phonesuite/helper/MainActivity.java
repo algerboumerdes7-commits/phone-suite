@@ -184,7 +184,8 @@ public class MainActivity extends Activity {
             default: s = "الخدمة متوقفة.";
         }
         status.setText(s);
-        perm.setText("صلاحية الملفات: " + (hasStorage() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية جهات الاتصال: " + (hasContacts() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية الرسائل والمكالمات: " + (hasMsgs() ? "ممنوحة" : "غير ممنوحة") + "\nقراءة الإشعارات: " + (NotifService.enabled() ? "مفعّلة" : "غير مفعّلة") + "\nالعمل في الخلفية: " + (ignoringBattery() ? "مسموح" : "غير مسموح"));
+        perm.setText("صلاحية الملفات: " + (hasStorage() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية جهات الاتصال: " + (hasContacts() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية الرسائل والمكالمات: " + (hasMsgs() ? "ممنوحة" : "غير ممنوحة") + "\nقراءة الإشعارات: " + (NotifService.enabled() ? "مفعّلة" : "غير مفعّلة") + "\nالعمل في الخلفية: " + (ignoringBattery() ? "مسموح" : "غير مسموح")
+                + "\nآخر إشارة إقلاع من النظام: " + (Prefs.p(this).getLong("boot_at", 0) == 0 ? "لم تصل بعد" : new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date(Prefs.p(this).getLong("boot_at", 0)))));
     }
 
     @Override protected void onResume() { super.onResume(); h.post(tick); }
