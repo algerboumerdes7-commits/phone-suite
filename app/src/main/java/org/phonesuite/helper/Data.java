@@ -274,6 +274,43 @@ final class Data {
         try { return cu.moveToFirst() && cu.getString(0) != null ? new File(cu.getString(0)) : null; } finally { cu.close(); }
     }
 
+    /** size, length and tags of one photo / video / song, read from the file itself */
+    static Api.Res meta(Context c, String kind, long id) {
+        try {
+            File f = mediaPath(c, kind, id);
+            if (f == null || !f.exists()) return Api.json(200, "{}");
+            JSONObject o = new JSONObject();
+            if (kind.equals("photos")) {
+                android.graphics.BitmapFactory.Options op = new android.graphics.BitmapFactory.Options();
+                op.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeFile(f.getPath(), op);
+                if (op.outWidth > 0) { o.put("w", op.outWidth); o.put("h", op.outHeight); }
+            } else {
+                android.media.MediaMetadataRetriever m = new android.media.MediaMetadataRetriever();
+                try {
+                    m.setDataSource(f.getPath());
+                    String d = m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+                    if (d != null) o.put("seconds", Math.round(Long.parseLong(d) / 1000.0));
+                    if (kind.equals("videos")) {
+                        String w = m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH),
+                                h = m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+                        if (w != null && h != null) { o.put("w", Integer.parseInt(w)); o.put("h", Integer.parseInt(h)); }
+                    } else {
+                        String t = m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE),
+                                a = m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                                b = m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM);
+                        if (t != null) o.put("title", t);
+                        if (a != null) o.put("artist", a);
+                        if (b != null) o.put("album", b);
+                    }
+                } finally { try { m.release(); } catch (Throwable e) { /* ignore */ } }
+            }
+            return Api.json(200, o.toString());
+        } catch (Throwable e) {
+            return Api.json(200, "{}");
+        }
+    }
+
     /* ---------- delete / new folder ---------- */
     private static boolean deleteTree(File f) {
         if (f.isDirectory()) {

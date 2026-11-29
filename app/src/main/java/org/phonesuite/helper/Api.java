@@ -139,7 +139,18 @@ final class Api {
             }
             if (path.equals("/api/camera/audio/stop")) { Mic.stop(); return json(200, "{\"ok\":true}"); }
             if (path.equals("/api/camera/shot")) return Cam.shot(intq(q, "cam", 0), intq(q, "w", 1280), intq(q, "q", 55));
-            if (path.equals("/api/camera/set") && method.equals("POST")) return err(501, "المصباح والتكبير غير مدعومين بعد في كاميرا الهاتف.");
+            if (path.equals("/api/camera/set") && method.equals("POST")) return Cam.set(new JSONObject(body).optInt("cam", 0), body);
+            if (path.equals("/api/media/meta")) {
+                String k = query(q, "kind");
+                if (k.equals("photos") || k.equals("videos") || k.equals("music")) return Data.meta(c, k, Long.parseLong(query(q, "id")));
+                return json(200, "{}");
+            }
+            if (path.equals("/api/pin") && method.equals("POST")) {
+                String np = new JSONObject(body).optString("pin", "");
+                if (!np.matches("[A-Za-z0-9]{6,32}")) return err(400, "الرمز من 6 إلى 32 حرفاً أو رقماً إنجليزياً فقط.");
+                Prefs.setPin(c, np);
+                return json(200, "{\"ok\":true}");
+            }
             if (path.equals("/api/music")) return Data.music(c);
             if (path.equals("/api/documents")) return Data.documents(c);
             if (path.equals("/api/contacts")) return method.equals("POST") ? Data.saveContact(c, body) : Data.contacts(c);

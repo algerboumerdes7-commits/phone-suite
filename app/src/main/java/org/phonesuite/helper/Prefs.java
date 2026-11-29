@@ -22,10 +22,11 @@ final class Prefs {
 
     static String pin(Context c) {
         String v = p(c).getString("pin", "");
-        if (v.length() != 6) v = newPin(c);
+        if (v.length() < 6) v = newPin(c);
         return v;
     }
 
+    static void setPin(Context c, String v) { p(c).edit().putString("pin", v).apply(); }
     static String newPin(Context c) {
         String v = String.valueOf(100000 + new SecureRandom().nextInt(900000));
         p(c).edit().putString("pin", v).apply();

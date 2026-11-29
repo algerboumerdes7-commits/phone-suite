@@ -33,7 +33,38 @@ final class Cam {
             sb.append("{\"id\":").append(i).append(",\"name\":").append(JSONObject.quote(front ? "كاميرا السيلفي" : "الكاميرا الرئيسية"))
                     .append(",\"facing\":\"").append(front ? "front" : "back").append("\"}");
         }
-        return Api.json(200, sb.append("],\"torch\":false,\"hwZoom\":false,\"mic\":true}").toString());
+        return Api.json(200, sb.append("],\"torch\":true,\"hwZoom\":true,\"mic\":true}").toString());
+    }
+
+    /** torch on/off and zoom (1 = none, up to what the camera supports) */
+    static synchronized Api.Res set(int id, String body) {
+        try {
+            JSONObject o = new JSONObject(body);
+            open(id);
+            Camera.Parameters p = cam.getParameters();
+            if (o.has("torch")) {
+                List<String> fm = p.getSupportedFlashModes();
+                if (fm == null || !fm.contains(Camera.Parameters.FLASH_MODE_TORCH)) return Api.err(501, "هذه الكاميرا لا تملك مصباحاً.");
+                p.setFlashMode(o.optBoolean("torch") ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
+            }
+            if (o.has("zoom")) {
+                if (!p.isZoomSupported()) return Api.err(501, "هذه الكاميرا لا تدعم التكبير.");
+                List<Integer> r = p.getZoomRatios();
+                double z = o.optDouble("zoom", 1) * 100;
+                int k = 0;
+                for (int i = 0; i < r.size(); i++) if (r.get(i) <= z) k = i;
+                p.setZoom(k);
+            }
+            cam.setParameters(p);
+            lastUse = System.currentTimeMillis();
+            startIdleWatch();
+            return Api.json(200, "{\"ok\":true}");
+        } catch (RuntimeException e) {
+            if (e instanceof SecurityException) throw e;
+            return Api.err(500, "تعذّر تغيير إعداد الكاميرا: " + e.getMessage());
+        } catch (Exception e) {
+            return Api.err(500, "تعذّر تغيير إعداد الكاميرا: " + e);
+        }
     }
 
     static synchronized void release() {
