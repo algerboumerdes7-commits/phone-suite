@@ -87,6 +87,10 @@ final class Api {
         return "";
     }
 
+    private static int intq(String q, String key, int def) {
+        try { return Integer.parseInt(query(q, key)); } catch (Exception e) { return def; }
+    }
+
     private static synchronized Res checkPin(Context c, String pin) {
         long now = System.currentTimeMillis();
         if (now < lockUntil) return err(401, "محاولات خاطئة كثيرة. انتظر دقيقة ثم أعد المحاولة.");
@@ -126,6 +130,9 @@ final class Api {
             if (path.equals("/api/notifications/clear") && method.equals("POST")) return NotifService.clear();
             Matcher nm = NOTP.matcher(path);
             if (nm.matches() && method.equals("POST")) return NotifService.dismiss(Integer.parseInt(nm.group(1)));
+            if (path.equals("/api/camera/info")) return Cam.info();
+            if (path.equals("/api/camera/shot")) return Cam.shot(intq(q, "cam", 0), intq(q, "w", 1280), intq(q, "q", 55));
+            if (path.equals("/api/camera/set") && method.equals("POST")) return err(501, "المصباح والتكبير غير مدعومين بعد في كاميرا الهاتف.");
             if (path.equals("/api/music")) return Data.music(c);
             if (path.equals("/api/documents")) return Data.documents(c);
             if (path.equals("/api/contacts")) return method.equals("POST") ? Data.saveContact(c, body) : Data.contacts(c);
@@ -183,7 +190,7 @@ final class Api {
                 ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
                 ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
                 ",\"features\":{\"messages\":true,\"contacts\":true,\"calls\":true,\"music\":true,\"documents\":true," +
-                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":false,\"power\":false,\"camera\":false}}";
+                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":false,\"power\":false,\"camera\":true}}";
         return json(200, j);
     }
 

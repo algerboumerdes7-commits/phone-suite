@@ -1,0 +1,136 @@
+package org.phonesuite.helper;
+
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.graphics.SurfaceTexture;
+import android.hardware.Camera;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/** One picture at a time from the phone's camera. The camera stays open for a few seconds between pictures so a "slow live view" works. */
+final class Cam {
+    private Cam() {}
+
+    private static Camera cam;
+    private static int curId = -1;
+    private static long lastUse;
+    private static Thread idle;
+
+    static synchronized Api.Res info() {
+        StringBuilder sb = new StringBuilder("{\"cameras\":[");
+        int n = Camera.getNumberOfCameras();
+        for (int i = 0; i < n; i++) {
+            Camera.CameraInfo ci = new Camera.CameraInfo();
+            Camera.getCameraInfo(i, ci);
+            boolean front = ci.facing == Camera.CameraInfo.CAMERA_FACING_FRONT;
+            if (i > 0) sb.append(',');
+            sb.append("{\"id\":").append(i).append(",\"name\":").append(JSONObject.quote(front ? "كاميرا السيلفي" : "الكاميرا الرئيسية"))
+                    .append(",\"facing\":\"").append(front ? "front" : "back").append("\"}");
+        }
+        return Api.json(200, sb.append("],\"torch\":false,\"hwZoom\":false,\"mic\":false}").toString());
+    }
+
+    static synchronized void release() {
+        if (cam != null) {
+            try { cam.stopPreview(); } catch (Throwable e) { /* already stopped */ }
+            try { cam.release(); } catch (Throwable e) { /* ignore */ }
+            cam = null;
+            curId = -1;
+        }
+    }
+
+    private static void startIdleWatch() {
+        if (idle != null && idle.isAlive()) return;
+        idle = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    for (;;) {
+                        Thread.sleep(3000);
+                        synchronized (Cam.class) {
+                            if (cam == null) return;
+                            if (System.currentTimeMillis() - lastUse > 10000) { release(); return; }
+                        }
+                    }
+                } catch (InterruptedException e) { /* stopped */ }
+            }
+        }, "cam-idle");
+        idle.setDaemon(true);
+        idle.start();
+    }
+
+    private static void open(int id) throws Exception {
+        if (cam != null && curId == id) return;
+        release();
+        if (id < 0 || id >= Camera.getNumberOfCameras()) throw new IllegalArgumentException("كاميرا غير موجودة.");
+        cam = Camera.open(id);
+        curId = id;
+        cam.setPreviewTexture(new SurfaceTexture(10));
+        Camera.Parameters p = cam.getParameters();
+        List<String> fm = p.getSupportedFocusModes();
+        if (fm != null && fm.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
+        p.setJpegQuality(85);
+        cam.setParameters(p);
+        cam.startPreview();
+        Thread.sleep(700);            /* let exposure settle after opening */
+    }
+
+    static synchronized Api.Res shot(int id, int width, int quality) {
+        try {
+            open(id);
+            Camera.Parameters p = cam.getParameters();
+            Camera.Size best = null;
+            for (Camera.Size s : p.getSupportedPictureSizes()) {
+                if (s.width >= width && (best == null || s.width < best.width)) best = s;
+            }
+            if (best == null) for (Camera.Size s : p.getSupportedPictureSizes()) if (best == null || s.width > best.width) best = s;
+            if (best != null) { p.setPictureSize(best.width, best.height); cam.setParameters(p); }
+            final byte[][] out = new byte[1][];
+            final CountDownLatch done = new CountDownLatch(1);
+            cam.takePicture(null, null, new Camera.PictureCallback() {
+                public void onPictureTaken(byte[] data, Camera c) { out[0] = data; done.countDown(); }
+            });
+            if (!done.await(10, TimeUnit.SECONDS) || out[0] == null) { release(); return Api.err(500, "انتهت مهلة التقاط الصورة."); }
+            try { cam.startPreview(); } catch (Throwable e) { release(); }
+            lastUse = System.currentTimeMillis();
+            startIdleWatch();
+            Camera.CameraInfo ci = new Camera.CameraInfo();
+            Camera.getCameraInfo(id, ci);
+            return new Api.Res(200, "image/jpeg", process(out[0], ci.orientation, width, quality));
+        } catch (RuntimeException e) {
+            release();
+            if (e instanceof SecurityException) throw e;
+            return Api.err(500, "تعذّر فتح الكاميرا (قد يستخدمها تطبيق آخر، أو لم تُمنح الصلاحية): " + e.getMessage());
+        } catch (Exception e) {
+            release();
+            return Api.err(500, "تعذّر التقاط الصورة: " + e);
+        }
+    }
+
+    private static byte[] process(byte[] jpeg, int rotate, int width, int quality) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, o);
+        int s = 1;
+        while (o.outWidth / (s * 2) >= width) s *= 2;
+        BitmapFactory.Options d = new BitmapFactory.Options();
+        d.inSampleSize = s;
+        Bitmap bm = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, d);
+        if (bm == null) return jpeg;
+        Matrix m = new Matrix();
+        if (rotate != 0) m.postRotate(rotate);
+        float k = bm.getWidth() > width && rotate % 180 == 0 ? (float) width / bm.getWidth() : (bm.getHeight() > width && rotate % 180 != 0 ? (float) width / bm.getHeight() : 1f);
+        if (k < 1f) m.postScale(k, k);
+        Bitmap r = Bitmap.createBitmap(bm, 0, 0, bm.getWidth(), bm.getHeight(), m, true);
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        r.compress(Bitmap.CompressFormat.JPEG, Math.max(20, Math.min(95, quality)), bo);
+        if (r != bm) r.recycle();
+        bm.recycle();
+        return bo.toByteArray();
+    }
+}
