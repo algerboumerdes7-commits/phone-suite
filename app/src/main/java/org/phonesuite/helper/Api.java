@@ -196,7 +196,7 @@ final class Api {
                 ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
                 ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
                 ",\"features\":{\"messages\":true,\"contacts\":true,\"calls\":true,\"music\":true,\"documents\":true," +
-                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":false,\"power\":false,\"camera\":true}}";
+                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":false,\"power\":false,\"camera\":true,\"screen\":false}}";
         return json(200, j);
     }
 
