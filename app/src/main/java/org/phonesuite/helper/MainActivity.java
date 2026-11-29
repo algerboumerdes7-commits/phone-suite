@@ -95,11 +95,12 @@ public class MainActivity extends Activity {
 
         perm = text("", 14, false);
         root.addView(perm);
-        root.addView(button("منح الصلاحيات (الملفات وجهات الاتصال)", new View.OnClickListener() {
+        root.addView(button("منح الصلاحيات (الملفات والجهات والرسائل والمكالمات)", new View.OnClickListener() {
             public void onClick(View v) {
                 if (Build.VERSION.SDK_INT >= 23)
                     requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                            Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS}, 1);
+                            Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS,
+                            Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CALL_LOG}, 1);
             }
         }));
         root.addView(button("السماح بالعمل في الخلفية (مهم)", new View.OnClickListener() {
@@ -145,6 +146,11 @@ public class MainActivity extends Activity {
         return Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
     }
 
+    private boolean hasMsgs() {
+        return Build.VERSION.SDK_INT < 23 || (checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED);
+    }
+
     private void refresh() {
         String s;
         switch (RelayService.state) {
@@ -154,7 +160,7 @@ public class MainActivity extends Activity {
             default: s = "الخدمة متوقفة.";
         }
         status.setText(s);
-        perm.setText("صلاحية الملفات: " + (hasStorage() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية جهات الاتصال: " + (hasContacts() ? "ممنوحة" : "غير ممنوحة") + "\nالعمل في الخلفية: " + (ignoringBattery() ? "مسموح" : "غير مسموح"));
+        perm.setText("صلاحية الملفات: " + (hasStorage() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية جهات الاتصال: " + (hasContacts() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية الرسائل والمكالمات: " + (hasMsgs() ? "ممنوحة" : "غير ممنوحة") + "\nالعمل في الخلفية: " + (ignoringBattery() ? "مسموح" : "غير مسموح"));
     }
 
     @Override protected void onResume() { super.onResume(); h.post(tick); }

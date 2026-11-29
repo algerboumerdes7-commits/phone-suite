@@ -55,6 +55,7 @@ final class Api {
     }
 
     private static final Pattern MEDIA = Pattern.compile("^/api/(photos|videos|music|documents)/(\\d+)/(thumb|file|stream)$");
+    private static final Pattern SMSP = Pattern.compile("^/api/sms/(\\d+)(?:/(read))?$");
     private static int fails = 0;
     private static long lockUntil = 0;
 
@@ -107,6 +108,12 @@ final class Api {
             if (path.equals("/api/device")) return device(c);
             if (path.equals("/api/photos")) return photos(c);
             if (path.equals("/api/videos")) return videos(c);
+            if (path.equals("/api/sms")) return Msgs.conversations(c);
+            if (path.equals("/api/sms/send") && method.equals("POST")) return Msgs.send(c, body);
+            if (path.equals("/api/calls")) return Msgs.calls(c);
+            if (path.equals("/api/call") && method.equals("POST")) return Msgs.dial(c, body);
+            Matcher sm = SMSP.matcher(path);
+            if (sm.matches()) return sm.group(2) == null ? Msgs.thread(c, Long.parseLong(sm.group(1))) : Msgs.markRead(c, Long.parseLong(sm.group(1)));
             if (path.equals("/api/music")) return Data.music(c);
             if (path.equals("/api/documents")) return Data.documents(c);
             if (path.equals("/api/contacts")) return method.equals("POST") ? Data.saveContact(c, body) : Data.contacts(c);
@@ -121,7 +128,7 @@ final class Api {
             if (path.equals("/api/files/thumb")) return fileThumb(query(q, "path"));
             return err(501, "هذه الميزة غير مدعومة بعد في تطبيق الهاتف.");
         } catch (SecurityException e) {
-            return err(403, "الصلاحية مرفوضة. امنح التطبيق صلاحية الملفات من شاشته الرئيسية.");
+            return err(403, "الصلاحية مرفوضة. افتح تطبيق الهاتف واضغط «منح الصلاحيات» ووافق على كل الأسئلة.");
         } catch (Throwable e) {
             return err(500, "خطأ في الهاتف: " + e);
         }
@@ -163,7 +170,7 @@ final class Api {
                 ",\"charging\":" + charging + ",\"ip\":\"\"" +
                 ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
                 ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
-                ",\"features\":{\"messages\":false,\"contacts\":true,\"calls\":false,\"music\":true,\"documents\":true," +
+                ",\"features\":{\"messages\":true,\"contacts\":true,\"calls\":true,\"music\":true,\"documents\":true," +
                 "\"notifications\":false,\"clipboard\":true,\"apps\":false,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":false,\"power\":false,\"camera\":false}}";
         return json(200, j);
     }
