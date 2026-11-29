@@ -131,6 +131,12 @@ final class Api {
             Matcher nm = NOTP.matcher(path);
             if (nm.matches() && method.equals("POST")) return NotifService.dismiss(Integer.parseInt(nm.group(1)));
             if (path.equals("/api/camera/info")) return Cam.info();
+            if (path.equals("/api/camera/audio/pull")) {
+                long pp = -1;
+                try { pp = Long.parseLong(query(q, "pos")); } catch (Exception e) { /* first call */ }
+                return Mic.pull(c, pp);
+            }
+            if (path.equals("/api/camera/audio/stop")) { Mic.stop(); return json(200, "{\"ok\":true}"); }
             if (path.equals("/api/camera/shot")) return Cam.shot(intq(q, "cam", 0), intq(q, "w", 1280), intq(q, "q", 55));
             if (path.equals("/api/camera/set") && method.equals("POST")) return err(501, "المصباح والتكبير غير مدعومين بعد في كاميرا الهاتف.");
             if (path.equals("/api/music")) return Data.music(c);

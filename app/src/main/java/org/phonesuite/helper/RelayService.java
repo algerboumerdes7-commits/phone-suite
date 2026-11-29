@@ -106,6 +106,7 @@ public class RelayService extends Service {
         msg = "الخدمة متوقفة.";
         if (pool != null) pool.shutdownNow();
         Cam.release();
+        Mic.stop();
         if (loop != null) loop.interrupt();
         try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable e) { /* ignore */ }
         try { if (wfl != null && wfl.isHeld()) wfl.release(); } catch (Throwable e) { /* ignore */ }
@@ -241,7 +242,7 @@ public class RelayService extends Service {
             } else if (act.equals("http")) {
                 String method = pl.optString("method", "GET"), path = pl.optString("path", ""), pin = pl.optString("pin", ""), body = pl.optString("body", "");
                 if (!path.startsWith("/api/") || path.length() > 1500 || path.indexOf(' ') >= 0 || path.indexOf('\n') >= 0) { respond(rid, false, null, "طلب غير صالح."); return; }
-                if (path.startsWith("/api/files/upload") || path.contains("/stream") || path.startsWith("/api/screen") || path.startsWith("/api/camera?") || path.startsWith("/api/camera/audio")) {
+                if (path.startsWith("/api/files/upload") || path.contains("/stream") || path.startsWith("/api/screen") || path.startsWith("/api/camera?") || path.startsWith("/api/camera/audio?")) {
                     respond(rid, false, null, "هذه الميزة (بث أو رفع) غير مدعومة عبر الإنترنت."); return;
                 }
                 Api.Res r = Api.handle(this, method, path, pin, body);

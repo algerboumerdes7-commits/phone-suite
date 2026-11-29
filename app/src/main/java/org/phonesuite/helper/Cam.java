@@ -33,7 +33,7 @@ final class Cam {
             sb.append("{\"id\":").append(i).append(",\"name\":").append(JSONObject.quote(front ? "كاميرا السيلفي" : "الكاميرا الرئيسية"))
                     .append(",\"facing\":\"").append(front ? "front" : "back").append("\"}");
         }
-        return Api.json(200, sb.append("],\"torch\":false,\"hwZoom\":false,\"mic\":false}").toString());
+        return Api.json(200, sb.append("],\"torch\":false,\"hwZoom\":false,\"mic\":true}").toString());
     }
 
     static synchronized void release() {

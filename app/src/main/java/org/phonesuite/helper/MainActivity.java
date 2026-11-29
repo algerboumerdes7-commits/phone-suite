@@ -95,12 +95,12 @@ public class MainActivity extends Activity {
 
         perm = text("", 14, false);
         root.addView(perm);
-        root.addView(button("منح الصلاحيات (الملفات والجهات والرسائل والكاميرا)", new View.OnClickListener() {
+        root.addView(button("منح الصلاحيات (الملفات والجهات والرسائل والكاميرا والميكروفون)", new View.OnClickListener() {
             public void onClick(View v) {
                 if (Build.VERSION.SDK_INT >= 23)
                     requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE,
                             Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS,
-                            Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CAMERA}, 1);
+                            Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, 1);
             }
         }));
         root.addView(button("السماح بقراءة الإشعارات", new View.OnClickListener() {
