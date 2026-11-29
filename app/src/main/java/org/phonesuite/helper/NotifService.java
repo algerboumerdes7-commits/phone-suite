@@ -22,7 +22,16 @@ public class NotifService extends NotificationListenerService {
     static volatile NotifService instance = null;
     private static final Map<Integer, String> keys = new HashMap<Integer, String>();
 
-    @Override public void onListenerConnected() { instance = this; }
+    @Override public void onListenerConnected() {
+        instance = this;
+        /* the system starts this service by itself after every boot (when notification access is on), so it also brings the relay service back */
+        try {
+            Context c = getApplicationContext();
+            Prefs.p(c).edit().putLong("boot_at", System.currentTimeMillis()).putString("boot_act", "listener").apply();
+            if (Prefs.p(c).getBoolean("running", true) && !Prefs.url(c).trim().isEmpty() && !Prefs.token(c).trim().isEmpty())
+                c.startService(new android.content.Intent(c, RelayService.class));
+        } catch (Throwable e) { /* ignore */ }
+    }
     @Override public void onListenerDisconnected() { if (instance == this) instance = null; }
     @Override public void onDestroy() { if (instance == this) instance = null; super.onDestroy(); }
 
