@@ -103,6 +103,12 @@ public class MainActivity extends Activity {
                             Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CALL_LOG}, 1);
             }
         }));
+        root.addView(button("السماح بقراءة الإشعارات", new View.OnClickListener() {
+            public void onClick(View v) {
+                try { startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); }
+                catch (Throwable e) { Toast.makeText(MainActivity.this, "افتح إعدادات الإشعارات يدوياً وفعّل الوصول للتطبيق.", Toast.LENGTH_LONG).show(); }
+            }
+        }));
         root.addView(button("السماح بالعمل في الخلفية (مهم)", new View.OnClickListener() {
             public void onClick(View v) { allowBackground(); }
         }));
@@ -160,7 +166,7 @@ public class MainActivity extends Activity {
             default: s = "الخدمة متوقفة.";
         }
         status.setText(s);
-        perm.setText("صلاحية الملفات: " + (hasStorage() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية جهات الاتصال: " + (hasContacts() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية الرسائل والمكالمات: " + (hasMsgs() ? "ممنوحة" : "غير ممنوحة") + "\nالعمل في الخلفية: " + (ignoringBattery() ? "مسموح" : "غير مسموح"));
+        perm.setText("صلاحية الملفات: " + (hasStorage() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية جهات الاتصال: " + (hasContacts() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية الرسائل والمكالمات: " + (hasMsgs() ? "ممنوحة" : "غير ممنوحة") + "\nقراءة الإشعارات: " + (NotifService.enabled() ? "مفعّلة" : "غير مفعّلة") + "\nالعمل في الخلفية: " + (ignoringBattery() ? "مسموح" : "غير مسموح"));
     }
 
     @Override protected void onResume() { super.onResume(); h.post(tick); }

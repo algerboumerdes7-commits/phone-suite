@@ -56,6 +56,8 @@ final class Api {
 
     private static final Pattern MEDIA = Pattern.compile("^/api/(photos|videos|music|documents)/(\\d+)/(thumb|file|stream)$");
     private static final Pattern SMSP = Pattern.compile("^/api/sms/(\\d+)(?:/(read))?$");
+    private static final Pattern APPP = Pattern.compile("^/api/apps/([^/]+)/(uninstall|clear-cache)$");
+    private static final Pattern NOTP = Pattern.compile("^/api/notifications/(\\d+)/dismiss$");
     private static int fails = 0;
     private static long lockUntil = 0;
 
@@ -114,6 +116,16 @@ final class Api {
             if (path.equals("/api/call") && method.equals("POST")) return Msgs.dial(c, body);
             Matcher sm = SMSP.matcher(path);
             if (sm.matches()) return sm.group(2) == null ? Msgs.thread(c, Long.parseLong(sm.group(1))) : Msgs.markRead(c, Long.parseLong(sm.group(1)));
+            if (path.equals("/api/apps")) return Apps.list(c);
+            Matcher ap = APPP.matcher(path);
+            if (ap.matches() && method.equals("POST")) {
+                String pkg = URLDecoder.decode(ap.group(1), "UTF-8");
+                return ap.group(2).equals("uninstall") ? Apps.uninstall(c, pkg) : err(501, "مسح الكاش غير مدعوم بعد.");
+            }
+            if (path.equals("/api/notifications")) return NotifService.list(c);
+            if (path.equals("/api/notifications/clear") && method.equals("POST")) return NotifService.clear();
+            Matcher nm = NOTP.matcher(path);
+            if (nm.matches() && method.equals("POST")) return NotifService.dismiss(Integer.parseInt(nm.group(1)));
             if (path.equals("/api/music")) return Data.music(c);
             if (path.equals("/api/documents")) return Data.documents(c);
             if (path.equals("/api/contacts")) return method.equals("POST") ? Data.saveContact(c, body) : Data.contacts(c);
@@ -171,7 +183,7 @@ final class Api {
                 ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
                 ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
                 ",\"features\":{\"messages\":true,\"contacts\":true,\"calls\":true,\"music\":true,\"documents\":true," +
-                "\"notifications\":false,\"clipboard\":true,\"apps\":false,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":false,\"power\":false,\"camera\":false}}";
+                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":false,\"power\":false,\"camera\":false}}";
         return json(200, j);
     }
 
