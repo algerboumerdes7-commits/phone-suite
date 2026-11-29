@@ -106,6 +106,13 @@ public class MainActivity extends Activity {
                             Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, 1);
             }
         }));
+        root.addView(button("السماح بعرض الشاشة (كل مرة تُشغَّل الخدمة)", new View.OnClickListener() {
+            public void onClick(View v) {
+                if (Build.VERSION.SDK_INT < 21) return;
+                android.media.projection.MediaProjectionManager m = (android.media.projection.MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                startActivityForResult(m.createScreenCaptureIntent(), 77);
+            }
+        }));
         root.addView(button("السماح بقراءة الإشعارات", new View.OnClickListener() {
             public void onClick(View v) {
                 try { startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); }
@@ -119,6 +126,13 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(root);
         setContentView(sv);
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 77) {
+            if (res == RESULT_OK && data != null) { Scr.setGrant(res, data); Toast.makeText(this, "تم السماح بعرض الشاشة.", Toast.LENGTH_SHORT).show(); }
+            else Toast.makeText(this, "لم يُسمح بعرض الشاشة.", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void save() {

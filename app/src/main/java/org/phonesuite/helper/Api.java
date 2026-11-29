@@ -130,6 +130,7 @@ final class Api {
             if (path.equals("/api/notifications/clear") && method.equals("POST")) return NotifService.clear();
             Matcher nm = NOTP.matcher(path);
             if (nm.matches() && method.equals("POST")) return NotifService.dismiss(Integer.parseInt(nm.group(1)));
+            if (path.equals("/api/screen/shot")) return Scr.shot(c, intq(q, "w", 1280), intq(q, "q", 55));
             if (path.equals("/api/camera/info")) return Cam.info();
             if (path.equals("/api/camera/audio/pull")) {
                 long pp = -1;
@@ -196,7 +197,7 @@ final class Api {
                 ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
                 ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
                 ",\"features\":{\"messages\":true,\"contacts\":true,\"calls\":true,\"music\":true,\"documents\":true," +
-                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":false,\"power\":false,\"camera\":true,\"screen\":false}}";
+                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":false,\"power\":false,\"camera\":true,\"screen\":true}}";
         return json(200, j);
     }
 
