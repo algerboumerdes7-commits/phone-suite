@@ -87,6 +87,10 @@ final class Api {
         return "";
     }
 
+    private static long longq(String q, String key) {
+        try { return Long.parseLong(query(q, key)); } catch (Exception e) { return 0; }
+    }
+
     private static int intq(String q, String key, int def) {
         try { return Integer.parseInt(query(q, key)); } catch (Exception e) { return def; }
     }
@@ -108,6 +112,7 @@ final class Api {
             int i = rawPath.indexOf('?');
             if (i >= 0) { path = rawPath.substring(0, i); q = rawPath.substring(i + 1); }
 
+            if (q.contains("len=")) PIECE.set(new long[]{longq(q, "off"), longq(q, "len")}); else PIECE.remove();
             if (path.equals("/api/ping")) {
                 return json(200, "{\"app\":\"recover-helper\",\"name\":" + JSONObject.quote(deviceName()) + ",\"defaultOut\":\"\"}");
             }
@@ -348,7 +353,37 @@ final class Api {
         return m == null ? "application/octet-stream" : m;
     }
 
+    /** set by handle() for the request being served: a piece of a big file (off/len) instead of the whole file */
+    private static final ThreadLocal<long[]> PIECE = new ThreadLocal<long[]>();
+
+    private static Res sendPiece(File f, long off, long want) {
+        long total = f.length();
+        if (off < 0 || off > total) return err(416, "الجزء المطلوب خارج حجم الملف.");
+        int n = (int) Math.max(0, Math.min(Math.min(want, 12L * 1024 * 1024), total - off));
+        try {
+            java.io.RandomAccessFile in = new java.io.RandomAccessFile(f, "r");
+            try {
+                byte[] buf = new byte[n];
+                in.seek(off);
+                int got = 0;
+                while (got < n) {
+                    int k = in.read(buf, got, n - got);
+                    if (k < 0) break;
+                    got += k;
+                }
+                if (got != n) buf = Arrays.copyOf(buf, got);
+                return new Res(200, mime(f) + "; total=" + total, buf);
+            } finally { in.close(); }
+        } catch (SecurityException e) {
+            throw e;
+        } catch (Exception e) {
+            return err(404, "تعذّر قراءة الملف.");
+        }
+    }
+
     private static Res sendFile(File f) {
+        long[] pc = PIECE.get();
+        if (pc != null) return sendPiece(f, pc[0], pc[1]);
         long len = f.length();
         if (len > MAX_BODY) return err(413, "الملف أكبر من 24 ميغابايت، وهذا أقصى حجم للنقل عبر الإنترنت.");
         try {
