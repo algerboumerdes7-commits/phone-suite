@@ -309,6 +309,70 @@ final class Data {
         return Api.json(200, "{\"ok\":true,\"deleted\":" + n + "}");
     }
 
+    private static boolean copyTree(File from, File to) throws java.io.IOException {
+        if (from.isDirectory()) {
+            if (!to.isDirectory() && !to.mkdirs()) return false;
+            File[] k = from.listFiles();
+            boolean ok = true;
+            if (k != null) for (File x : k) ok &= copyTree(x, new File(to, x.getName()));
+            return ok;
+        }
+        java.io.InputStream in = new java.io.FileInputStream(from);
+        java.io.OutputStream out = new java.io.FileOutputStream(to);
+        try {
+            byte[] b = new byte[65536];
+            int n;
+            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+        } finally { try { in.close(); } catch (Exception e) { /* ignore */ } out.close(); }
+        return true;
+    }
+
+    private static File freeName(File dir, String name) {
+        File f = new File(dir, name);
+        if (!f.exists()) return f;
+        int dot = name.lastIndexOf('.');
+        String b = dot > 0 ? name.substring(0, dot) : name, e = dot > 0 ? name.substring(dot) : "";
+        for (int i = 2; i < 1000; i++) { f = new File(dir, b + " (" + i + ")" + e); if (!f.exists()) return f; }
+        return f;
+    }
+
+    /** copy or move files/folders into another folder; the same name in the target is never overwritten (a counter is added). */
+    static Api.Res transfer(String body, Api.Resolver res, boolean move) throws Exception {
+        JSONObject o = new JSONObject(body);
+        JSONArray ps = o.optJSONArray("paths");
+        File dir = res.resolve(o.optString("to", ""));
+        if (ps == null || dir == null || !dir.isDirectory()) return Api.err(400, "المجلد الهدف غير صالح.");
+        int done = 0, failed = 0;
+        for (int i = 0; i < ps.length(); i++) {
+            File f = res.resolve(ps.optString(i, ""));
+            try {
+                if (f == null || !f.exists() || f.equals(res.resolve("/"))) { failed++; continue; }
+                if (f.isDirectory() && (dir.getCanonicalPath() + "/").startsWith(f.getCanonicalPath() + "/")) { failed++; continue; }
+                File t = freeName(dir, f.getName());
+                if (move && f.getParentFile() != null && f.getParentFile().getCanonicalPath().equals(dir.getCanonicalPath())) { done++; continue; }
+                boolean ok = move && f.renameTo(t);
+                if (!ok) {
+                    ok = copyTree(f, t);
+                    if (ok && move) deleteTree(f);
+                }
+                if (ok) done++; else failed++;
+            } catch (Exception e) { failed++; }
+        }
+        return Api.json(200, "{\"ok\":true,\"done\":" + done + ",\"failed\":" + failed + "}");
+    }
+
+    static Api.Res rename(String body, Api.Resolver res) throws Exception {
+        JSONObject o = new JSONObject(body);
+        File f = res.resolve(o.optString("path", ""));
+        String n = o.optString("name", "").trim();
+        if (f == null || !f.exists() || f.equals(res.resolve("/"))) return Api.err(400, "المسار غير صالح.");
+        if (n.isEmpty() || n.indexOf('/') >= 0 || n.indexOf('\\') >= 0 || n.equals(".") || n.equals("..")) return Api.err(400, "الاسم غير صالح.");
+        File t = new File(f.getParentFile(), n);
+        if (t.exists()) return Api.err(409, "يوجد ملف بهذا الاسم.");
+        if (!f.renameTo(t)) return Api.err(500, "تعذّرت إعادة التسمية.");
+        return Api.json(200, "{\"ok\":true}");
+    }
+
     static Api.Res mkdir(String body, Api.Resolver res) throws Exception {
         File f = res.resolve(new JSONObject(body).optString("path", ""));
         if (f == null) return Api.err(400, "مسار غير مسموح.");

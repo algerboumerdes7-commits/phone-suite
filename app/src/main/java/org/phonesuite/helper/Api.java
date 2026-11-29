@@ -146,6 +146,9 @@ final class Api {
             if (path.equals("/api/clipboard")) return method.equals("POST") ? Data.clipSet(c, body) : Data.clipGet(c);
             if (path.equals("/api/delete") && method.equals("POST")) return Data.delete(c, body, RESOLVER);
             if (path.equals("/api/files/mkdir") && method.equals("POST")) return Data.mkdir(body, RESOLVER);
+            if (path.equals("/api/files/rename") && method.equals("POST")) return Data.rename(body, RESOLVER);
+            if (path.equals("/api/files/copy") && method.equals("POST")) return Data.transfer(body, RESOLVER, false);
+            if (path.equals("/api/files/move") && method.equals("POST")) return Data.transfer(body, RESOLVER, true);
             if (path.equals("/api/files/chunk") && method.equals("POST")) return Data.uploadChunk(c, body, RESOLVER);
             Matcher m = MEDIA.matcher(path);
             if (m.matches()) return mediaFile(c, m.group(1), Long.parseLong(m.group(2)), m.group(3).equals("thumb"));
