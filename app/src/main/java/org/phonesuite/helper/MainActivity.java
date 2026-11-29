@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) { start(); }
         }));
         root.addView(button("إيقاف الخدمة", new View.OnClickListener() {
-            public void onClick(View v) { stopService(new Intent(MainActivity.this, RelayService.class)); }
+            public void onClick(View v) { Prefs.p(MainActivity.this).edit().putBoolean("running", false).apply(); stopService(new Intent(MainActivity.this, RelayService.class)); }
         }));
 
         perm = text("", 14, false);
@@ -141,6 +141,7 @@ public class MainActivity extends Activity {
 
     private void start() {
         save();
+        Prefs.p(this).edit().putBoolean("running", true).apply();
         Intent i = new Intent(this, RelayService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
     }
