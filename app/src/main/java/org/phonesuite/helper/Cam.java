@@ -45,7 +45,8 @@ final class Cam {
             if (o.has("torch")) {
                 List<String> fm = p.getSupportedFlashModes();
                 if (fm == null || !fm.contains(Camera.Parameters.FLASH_MODE_TORCH)) return Api.err(501, "هذه الكاميرا لا تملك مصباحاً.");
-                p.setFlashMode(o.optBoolean("torch") ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
+                torchOn = o.optBoolean("torch");
+                p.setFlashMode(torchOn ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
             }
             if (o.has("zoom")) {
                 if (!p.isZoomSupported()) return Api.err(501, "هذه الكاميرا لا تدعم التكبير.");
@@ -76,6 +77,7 @@ final class Cam {
             cam = null;
             curId = -1;
         }
+        torchOn = false;
     }
 
     private static void startIdleWatch() {
@@ -87,7 +89,7 @@ final class Cam {
                         Thread.sleep(3000);
                         synchronized (Cam.class) {
                             if (cam == null) return;
-                            if (System.currentTimeMillis() - lastUse > 10000) { release(); return; }
+                            if (!torchOn && System.currentTimeMillis() - lastUse > 10000) { release(); return; }
                         }
                     }
                 } catch (InterruptedException e) { /* stopped */ }
@@ -116,6 +118,7 @@ final class Cam {
 
     private static volatile long busySince;
     private static SurfaceTexture tex;
+    private static volatile boolean torchOn;
 
     /** true when a camera request has been running for too long (the camera driver is stuck): new requests then answer at once instead of piling up */
     static boolean stuck() { long b = busySince; return b > 0 && System.currentTimeMillis() - b > 15000; }
@@ -130,6 +133,7 @@ final class Cam {
     private static Api.Res shot0(int id, int width, int quality) {
         try {
             open(id);
+            if (torchOn) return previewShot(id, width, quality);   /* a still capture makes the torch blink, a preview frame does not */
             Camera.Parameters p = cam.getParameters();
             Camera.Size best = null;
             for (Camera.Size s : p.getSupportedPictureSizes()) {
@@ -157,6 +161,29 @@ final class Cam {
             release();
             return Api.err(500, "تعذّر التقاط الصورة: " + e);
         }
+    }
+
+    private static Api.Res previewShot(int id, int width, int quality) throws Exception {
+        final byte[][] fr = new byte[1][];
+        final int[] wh = new int[2];
+        final CountDownLatch got = new CountDownLatch(1);
+        cam.setOneShotPreviewCallback(new Camera.PreviewCallback() {
+            public void onPreviewFrame(byte[] data, Camera c) {
+                Camera.Size sz = c.getParameters().getPreviewSize();
+                wh[0] = sz.width; wh[1] = sz.height;
+                fr[0] = data;
+                got.countDown();
+            }
+        });
+        if (!got.await(5, TimeUnit.SECONDS) || fr[0] == null) return Api.err(500, "لم يصل إطار المعاينة من الكاميرا.");
+        android.graphics.YuvImage yi = new android.graphics.YuvImage(fr[0], android.graphics.ImageFormat.NV21, wh[0], wh[1], null);
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        yi.compressToJpeg(new android.graphics.Rect(0, 0, wh[0], wh[1]), 90, bo);
+        lastUse = System.currentTimeMillis();
+        startIdleWatch();
+        Camera.CameraInfo ci = new Camera.CameraInfo();
+        Camera.getCameraInfo(id, ci);
+        return new Api.Res(200, "image/jpeg", process(bo.toByteArray(), ci.orientation, width, quality));
     }
 
     private static byte[] process(byte[] jpeg, int rotate, int width, int quality) {
