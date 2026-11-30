@@ -144,7 +144,7 @@ final class Api {
                 return Mic.pull(c, pp);
             }
             if (path.equals("/api/camera/audio/stop")) { Mic.stop(); return json(200, "{\"ok\":true}"); }
-            if (path.equals("/api/camera/shot")) return Cam.shot(intq(q, "cam", 0), intq(q, "w", 1280), intq(q, "q", 55));
+            if (path.equals("/api/camera/shot")) return Cam.stuck() ? err(503, "الكاميرا لا تستجيب (طلب سابق عالق). أوقف خدمة التطبيق وشغّلها من جديد، أو أعد تشغيل الهاتف.") : Cam.shot(intq(q, "cam", 0), intq(q, "w", 1280), intq(q, "q", 55));
             if (path.equals("/api/camera/set") && method.equals("POST")) return Cam.set(new JSONObject(body).optInt("cam", 0), body);
             if (path.equals("/api/media/meta")) {
                 String k = query(q, "kind");

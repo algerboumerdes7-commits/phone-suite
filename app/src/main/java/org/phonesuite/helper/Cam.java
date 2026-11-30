@@ -113,7 +113,19 @@ final class Cam {
         Thread.sleep(700);            /* let exposure settle after opening */
     }
 
+    private static volatile long busySince;
+
+    /** true when a camera request has been running for too long (the camera driver is stuck): new requests then answer at once instead of piling up */
+    static boolean stuck() { long b = busySince; return b > 0 && System.currentTimeMillis() - b > 15000; }
+
     static synchronized Api.Res shot(int id, int width, int quality) {
+        busySince = System.currentTimeMillis();
+        try {
+            return shot0(id, width, quality);
+        } finally { busySince = 0; }
+    }
+
+    private static Api.Res shot0(int id, int width, int quality) {
         try {
             open(id);
             Camera.Parameters p = cam.getParameters();
