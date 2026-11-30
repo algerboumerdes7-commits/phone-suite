@@ -67,6 +67,8 @@ final class Cam {
         }
     }
 
+    static boolean isOpen() { return cam != null; }
+
     static synchronized void release() {
         if (cam != null) {
             try { cam.stopPreview(); } catch (Throwable e) { /* already stopped */ }
