@@ -103,7 +103,8 @@ final class Cam {
         if (id < 0 || id >= Camera.getNumberOfCameras()) throw new IllegalArgumentException("كاميرا غير موجودة.");
         cam = Camera.open(id);
         curId = id;
-        cam.setPreviewTexture(new SurfaceTexture(10));
+        tex = new SurfaceTexture(10);   /* kept in a field: if it is garbage collected the preview stops and the picture never arrives */
+        cam.setPreviewTexture(tex);
         Camera.Parameters p = cam.getParameters();
         List<String> fm = p.getSupportedFocusModes();
         if (fm != null && fm.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
@@ -114,6 +115,7 @@ final class Cam {
     }
 
     private static volatile long busySince;
+    private static SurfaceTexture tex;
 
     /** true when a camera request has been running for too long (the camera driver is stuck): new requests then answer at once instead of piling up */
     static boolean stuck() { long b = busySince; return b > 0 && System.currentTimeMillis() - b > 15000; }
@@ -150,7 +152,7 @@ final class Cam {
         } catch (RuntimeException e) {
             release();
             if (e instanceof SecurityException) throw e;
-            return Api.err(500, "تعذّر فتح الكاميرا (قد يستخدمها تطبيق آخر، أو لم تُمنح الصلاحية): " + e.getMessage());
+            return Api.err(500, "تعذّر فتح الكاميرا (قد يستخدمها تطبيق آخر، أو لم تُمنح الصلاحية): " + e);
         } catch (Exception e) {
             release();
             return Api.err(500, "تعذّر التقاط الصورة: " + e);
