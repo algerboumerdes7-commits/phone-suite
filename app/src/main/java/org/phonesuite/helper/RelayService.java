@@ -44,7 +44,7 @@ public class RelayService extends Service {
 
     private volatile boolean running = false;
     private Thread loop;
-    private ExecutorService pool;
+    private ExecutorService pool, slow;
     private PowerManager.WakeLock wl;
     private WifiManager.WifiLock wfl;
     private String base, token, cid, sess;
@@ -97,7 +97,8 @@ public class RelayService extends Service {
             wfl.setReferenceCounted(false);
             wfl.acquire();
         } catch (Throwable e) { wfl = null; }
-        pool = Executors.newFixedThreadPool(4);
+        pool = Executors.newFixedThreadPool(8);
+        slow = Executors.newFixedThreadPool(2);   /* screen and camera pictures take seconds: they must not hold up everything else */
         loop = new Thread(new Runnable() { public void run() { pollLoop(); } }, "relay-poll");
         loop.start();
         return START_STICKY;
@@ -108,6 +109,7 @@ public class RelayService extends Service {
         state = 0;
         msg = "الخدمة متوقفة.";
         if (pool != null) pool.shutdownNow();
+        if (slow != null) slow.shutdownNow();
         Cam.release();
         Mic.stop();
         if (loop != null) loop.interrupt();
@@ -176,7 +178,9 @@ public class RelayService extends Service {
                 JSONArray cs = new JSONObject(r).optJSONArray("commands");
                 if (cs != null) for (int i = 0; i < cs.length(); i++) {
                     final JSONObject cmd = cs.getJSONObject(i);
-                    pool.execute(new Runnable() { public void run() { handle(cmd); } });
+                    Runnable job = new Runnable() { public void run() { handle(cmd); } };
+                    String pl = cmd.optJSONObject("payload") == null ? "" : cmd.optJSONObject("payload").optString("path", "");
+                    if (pl.startsWith("/api/screen") || pl.startsWith("/api/camera") || pl.startsWith("/api/files/chunk")) slow.execute(job); else pool.execute(job);
                 }
             } catch (HttpErr e) {
                 state = 2;
