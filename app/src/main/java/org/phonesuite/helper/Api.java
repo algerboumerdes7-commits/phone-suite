@@ -135,8 +135,8 @@ final class Api {
             if (path.equals("/api/notifications/clear") && method.equals("POST")) return NotifService.clear();
             Matcher nm = NOTP.matcher(path);
             if (nm.matches() && method.equals("POST")) return NotifService.dismiss(Integer.parseInt(nm.group(1)));
-            if (path.equals("/api/input") && method.equals("POST")) return Ctl.handle(c, body);
-            if (path.equals("/api/screen/shot")) return Scr.shot(c, intq(q, "w", 1280), intq(q, "q", 55));
+            if (path.equals("/api/input") && method.equals("POST")) { Wake.keep(c); return Ctl.handle(c, body); }
+            if (path.equals("/api/screen/shot")) { Wake.keep(c); return Scr.shot(c, intq(q, "w", 1280), intq(q, "q", 55)); }
             if (path.equals("/api/camera/info")) return Cam.info();
             if (path.equals("/api/camera/audio/pull")) {
                 long pp = -1;
