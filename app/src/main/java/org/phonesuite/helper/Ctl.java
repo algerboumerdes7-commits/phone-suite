@@ -21,7 +21,9 @@ public class Ctl extends AccessibilityService {
     private static float downX, downY;
 
     @Override protected void onServiceConnected() { instance = this; }
-    @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        try { if (System.currentTimeMillis() < Inst.autoUntil) Inst.onWindow(getRootInActiveWindow(), e.getPackageName() == null ? null : e.getPackageName().toString()); } catch (Throwable t) { /* ignore */ }
+    }
     @Override public void onInterrupt() { }
     @Override public boolean onUnbind(android.content.Intent i) { instance = null; return super.onUnbind(i); }
 

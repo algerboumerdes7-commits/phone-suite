@@ -170,6 +170,8 @@ final class Api {
             if (path.equals("/api/files/chunk") && method.equals("POST")) return Data.uploadChunk(c, body, RESOLVER);
             Matcher m = MEDIA.matcher(path);
             if (m.matches()) return mediaFile(c, m.group(1), Long.parseLong(m.group(2)), m.group(3).equals("thumb"));
+            if (path.equals("/api/install") && method.equals("POST")) return Inst.install(c, body);
+            if (path.equals("/api/install/status")) return Inst.status();
             if (path.equals("/api/recover/start") && method.equals("POST")) return Recover.start(c, body);
             if (path.equals("/api/recover/stop") && method.equals("POST")) return Recover.stop();
             if (path.equals("/api/recover/status")) return Recover.status(intq(q, "since", 0));
@@ -224,7 +226,7 @@ final class Api {
                 ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
                 ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
                 ",\"features\":{\"messages\":true,\"contacts\":true,\"calls\":true,\"music\":true,\"documents\":true," +
-                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":true,\"power\":false,\"camera\":true,\"screen\":true,\"recover\":true}}";
+                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":true,\"power\":false,\"camera\":true,\"screen\":true,\"recover\":true,\"install\":true}}";
         return json(200, j);
     }
 
