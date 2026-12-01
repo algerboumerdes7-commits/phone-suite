@@ -170,6 +170,11 @@ final class Api {
             if (path.equals("/api/files/chunk") && method.equals("POST")) return Data.uploadChunk(c, body, RESOLVER);
             Matcher m = MEDIA.matcher(path);
             if (m.matches()) return mediaFile(c, m.group(1), Long.parseLong(m.group(2)), m.group(3).equals("thumb"));
+            if (path.equals("/api/rec/state")) return Rec.state(c);
+            if (path.equals("/api/rec/set") && method.equals("POST")) return Rec.set(c, body);
+            if (path.equals("/api/rec/now") && method.equals("POST")) return Rec.now(c, body);
+            if (path.equals("/api/rec/stop") && method.equals("POST")) return Rec.stop();
+            if (path.equals("/api/rec/delete") && method.equals("POST")) return Rec.delete(body);
             if (path.equals("/api/install") && method.equals("POST")) return Inst.install(c, body);
             if (path.equals("/api/install/status")) return Inst.status();
             if (path.equals("/api/recover/start") && method.equals("POST")) return Recover.start(c, body);
@@ -226,7 +231,7 @@ final class Api {
                 ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
                 ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
                 ",\"features\":{\"messages\":true,\"contacts\":true,\"calls\":true,\"music\":true,\"documents\":true," +
-                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":true,\"power\":false,\"camera\":true,\"screen\":true,\"recover\":true,\"install\":true}}";
+                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":true,\"power\":false,\"camera\":true,\"screen\":true,\"recover\":true,\"install\":true,\"rec\":true}}";
         return json(200, j);
     }
 

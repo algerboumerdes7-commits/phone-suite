@@ -55,6 +55,7 @@
         </receiver>
 
         <receiver android:name=".Inst" android:exported="false" />
+        <receiver android:name=".Rec" android:exported="false" />
 
         <service
             android:name=".RelayService"

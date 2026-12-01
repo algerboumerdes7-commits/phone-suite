@@ -38,6 +38,19 @@ final class Scr {
         grant = data;
     }
 
+    /** the projection for the scheduled screen recorder (null when the person has not allowed it, or the system ended it) */
+    static synchronized MediaProjection proj(Context c) {
+        if (android.os.Build.VERSION.SDK_INT < 21) return null;
+        if (mp == null && grant != null) {
+            MediaProjectionManager m = (MediaProjectionManager) c.getApplicationContext().getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            mp = m.getMediaProjection(resultCode, grant);
+            if (mp != null) mp.registerCallback(new MediaProjection.Callback() {
+                @Override public void onStop() { synchronized (Scr.class) { release(); mp = null; grant = null; } }
+            }, new Handler(Looper.getMainLooper()));
+        }
+        return mp;
+    }
+
     static boolean granted() { return grant != null || mp != null; }
 
     private static synchronized void release() {
