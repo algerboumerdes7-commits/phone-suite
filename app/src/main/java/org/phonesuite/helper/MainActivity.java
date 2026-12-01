@@ -190,7 +190,8 @@ public class MainActivity extends Activity {
         perm.setText("صلاحية الملفات: " + (hasStorage() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية جهات الاتصال: " + (hasContacts() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية الرسائل والمكالمات: " + (hasMsgs() ? "ممنوحة" : "غير ممنوحة") + "\nقراءة الإشعارات: " + (NotifService.enabled() ? "مفعّلة" : "غير مفعّلة") + "\nكاميرا الهاتف: " + (Cam.isOpen() ? "يستخدمها التطبيق الآن" : "غير مستخدمة من التطبيق")
                 + "\nالتحكم بالشاشة: " + (Ctl.enabled() ? "مفعّل" : "غير مفعّل")
                 + "\nالعمل في الخلفية: " + (ignoringBattery() ? "مسموح" : "غير مسموح")
-                + "\nآخر إشارة إقلاع من النظام: " + (Prefs.p(this).getLong("boot_at", 0) == 0 ? "لم تصل بعد" : new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date(Prefs.p(this).getLong("boot_at", 0)))));
+                + "\nآخر إشارة إقلاع من النظام: " + (Prefs.p(this).getLong("boot_at", 0) == 0 ? "لم تصل بعد" : new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date(Prefs.p(this).getLong("boot_at", 0))))
+                + "\nآخر إشارة وصلت من النظام: " + (Prefs.p(this).getLong("sig_at", 0) == 0 ? "لا شيء" : Prefs.p(this).getString("sig_act", "") + " — " + new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date(Prefs.p(this).getLong("sig_at", 0)))));
     }
 
     @Override protected void onResume() { super.onResume(); h.post(tick); }

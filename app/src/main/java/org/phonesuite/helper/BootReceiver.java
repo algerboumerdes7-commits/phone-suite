@@ -19,6 +19,7 @@ public class BootReceiver extends BroadcastReceiver {
         String act = in == null ? "" : String.valueOf(in.getAction());
         if (act.equals(Intent.ACTION_BOOT_COMPLETED) || act.contains("QUICKBOOT") || act.equals(Intent.ACTION_MY_PACKAGE_REPLACED))
             Prefs.p(c).edit().putLong("boot_at", System.currentTimeMillis()).putString("boot_act", act).apply();
+        if (!act.equals(WATCHDOG)) Prefs.p(c).edit().putLong("sig_at", System.currentTimeMillis()).putString("sig_act", act.substring(act.lastIndexOf('.') + 1)).apply();
         /* an unset flag counts as "running": the service was started before this version existed */
         if (!Prefs.p(c).getBoolean("running", true)) return;
         if (Prefs.url(c).trim().isEmpty() || Prefs.token(c).trim().isEmpty()) return;
@@ -27,6 +28,17 @@ public class BootReceiver extends BroadcastReceiver {
         try {
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
         } catch (Throwable e) { /* the system may refuse; the person can start it from the app */ }
+        /* right after a mode change the system is busy (launcher restarting, apps being stopped): try again a few times */
+        if (!act.equals(WATCHDOG)) { retry(c, 15000, 1); retry(c, 45000, 2); retry(c, 120000, 3); }
+    }
+
+    private static void retry(Context c, long after, int code) {
+        try {
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            Intent i = new Intent(c, BootReceiver.class).setAction(WATCHDOG);
+            PendingIntent pi = PendingIntent.getBroadcast(c, 20 + code, i, PendingIntent.FLAG_UPDATE_CURRENT);
+            am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + after, pi);
+        } catch (Throwable e) { /* ignore */ }
     }
 
     static void schedule(Context c) {
