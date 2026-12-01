@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) { start(); }
         }));
         root.addView(button("إيقاف الخدمة", new View.OnClickListener() {
-            public void onClick(View v) { Prefs.p(MainActivity.this).edit().putBoolean("running", false).apply(); stopService(new Intent(MainActivity.this, RelayService.class)); }
+            public void onClick(View v) { Prefs.p(MainActivity.this).edit().putBoolean("running", false).apply(); BootReceiver.cancel(MainActivity.this); stopService(new Intent(MainActivity.this, RelayService.class)); }
         }));
 
         perm = text("", 14, false);

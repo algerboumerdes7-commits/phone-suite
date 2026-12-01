@@ -1,21 +1,48 @@
 package org.phonesuite.helper;
 
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 
-/** Starts the relay service again after the phone restarts (or the app is updated), but only if it was running when the phone went off. */
+/**
+ * Brings the relay service back whenever the system gives a sign of life: boot, app update, battery saver switched on/off,
+ * network change, screen unlocked, and a repeating alarm every 5 minutes (the "watchdog").
+ * It only acts if the service was running before (the person did not press Stop).
+ */
 public class BootReceiver extends BroadcastReceiver {
+    static final String WATCHDOG = "org.phonesuite.helper.WATCHDOG";
+
     @Override public void onReceive(Context c, Intent in) {
-        /* remember that the phone told us it started (shown in the app, so you can tell whether the system called us at all) */
-        Prefs.p(c).edit().putLong("boot_at", System.currentTimeMillis()).putString("boot_act", String.valueOf(in == null ? "" : in.getAction())).apply();
+        String act = in == null ? "" : String.valueOf(in.getAction());
+        if (act.equals(Intent.ACTION_BOOT_COMPLETED) || act.contains("QUICKBOOT") || act.equals(Intent.ACTION_MY_PACKAGE_REPLACED))
+            Prefs.p(c).edit().putLong("boot_at", System.currentTimeMillis()).putString("boot_act", act).apply();
         /* an unset flag counts as "running": the service was started before this version existed */
         if (!Prefs.p(c).getBoolean("running", true)) return;
         if (Prefs.url(c).trim().isEmpty() || Prefs.token(c).trim().isEmpty()) return;
         Intent i = new Intent(c, RelayService.class);
+        if (act.equals(WATCHDOG)) i.setAction(WATCHDOG);
         try {
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
         } catch (Throwable e) { /* the system may refuse; the person can start it from the app */ }
+    }
+
+    static void schedule(Context c) {
+        try {
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            Intent i = new Intent(c, BootReceiver.class).setAction(WATCHDOG);
+            PendingIntent pi = PendingIntent.getBroadcast(c, 7, i, PendingIntent.FLAG_UPDATE_CURRENT);
+            am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + 300000, 300000, pi);
+        } catch (Throwable e) { /* ignore */ }
+    }
+
+    static void cancel(Context c) {
+        try {
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            Intent i = new Intent(c, BootReceiver.class).setAction(WATCHDOG);
+            am.cancel(PendingIntent.getBroadcast(c, 7, i, PendingIntent.FLAG_UPDATE_CURRENT));
+        } catch (Throwable e) { /* ignore */ }
     }
 }

@@ -43,6 +43,7 @@ public class RelayService extends Service {
     static volatile String msg = "";
 
     private volatile boolean running = false;
+    static volatile long lastLoop = 0;
     private Thread loop;
     private ExecutorService pool, slow;
     private PowerManager.WakeLock wl;
@@ -61,10 +62,19 @@ public class RelayService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             Prefs.p(this).edit().putBoolean("running", false).apply();
+            BootReceiver.cancel(this);
             stopSelf();
             return START_NOT_STICKY;
         }
         Prefs.p(this).edit().putBoolean("running", true).apply();
+        BootReceiver.schedule(this);
+        if (running && intent != null && BootReceiver.WATCHDOG.equals(intent.getAction()) && System.currentTimeMillis() - lastLoop > 150000) {
+            /* the poll loop has not moved for 2.5 minutes (network stack frozen by battery saver, say): start it again */
+            running = false;
+            try { if (loop != null) loop.interrupt(); } catch (Throwable e) { /* ignore */ }
+            if (pool != null) pool.shutdownNow();
+            if (slow != null) slow.shutdownNow();
+        }
         if (running) return START_STICKY;
         base = Prefs.url(this).trim();
         if (!base.isEmpty()) {
@@ -85,6 +95,7 @@ public class RelayService extends Service {
             return START_NOT_STICKY;
         }
         running = true;
+        lastLoop = System.currentTimeMillis();
         state = 3;
         msg = "جارٍ الاتصال بالمرحّل…";
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -171,6 +182,7 @@ public class RelayService extends Service {
         int fails = 0;
         String pollBody = "{\"role\":\"android\",\"client_id\":" + JSONObject.quote(cid) + ",\"name\":" + JSONObject.quote(deviceName()) + "}";
         while (running) {
+            lastLoop = System.currentTimeMillis();
             try {
                 String r = post("/device/poll", pollBody, 40000);
                 if (state != 1) { state = 1; msg = "متصل بالمرحّل."; }
