@@ -55,6 +55,7 @@ final class Api {
     }
 
     private static final Pattern MEDIA = Pattern.compile("^/api/(photos|videos|music|documents)/(\\d+)/(thumb|file|stream)$");
+    private static final Pattern RECP = Pattern.compile("^/api/recover/(\\d+)/(thumb|file)$");
     private static final Pattern SMSP = Pattern.compile("^/api/sms/(\\d+)(?:/(read))?$");
     private static final Pattern APPP = Pattern.compile("^/api/apps/([^/]+)/(uninstall|clear-cache)$");
     private static final Pattern NOTP = Pattern.compile("^/api/notifications/(\\d+)/dismiss$");
@@ -169,6 +170,12 @@ final class Api {
             if (path.equals("/api/files/chunk") && method.equals("POST")) return Data.uploadChunk(c, body, RESOLVER);
             Matcher m = MEDIA.matcher(path);
             if (m.matches()) return mediaFile(c, m.group(1), Long.parseLong(m.group(2)), m.group(3).equals("thumb"));
+            if (path.equals("/api/recover/start") && method.equals("POST")) return Recover.start(c, body);
+            if (path.equals("/api/recover/stop") && method.equals("POST")) return Recover.stop();
+            if (path.equals("/api/recover/status")) return Recover.status(intq(q, "since", 0));
+            if (path.equals("/api/recover/save") && method.equals("POST")) return Recover.save(body);
+            Matcher rm = RECP.matcher(path);
+            if (rm.matches()) return rm.group(2).equals("thumb") ? Recover.thumb(Integer.parseInt(rm.group(1))) : Recover.file(Integer.parseInt(rm.group(1)));
             if (path.equals("/api/files")) return files(query(q, "path"));
             if (path.equals("/api/files/file")) return fileBytes(query(q, "path"));
             if (path.equals("/api/files/thumb")) return fileThumb(query(q, "path"));
@@ -217,7 +224,7 @@ final class Api {
                 ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
                 ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
                 ",\"features\":{\"messages\":true,\"contacts\":true,\"calls\":true,\"music\":true,\"documents\":true," +
-                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":true,\"power\":false,\"camera\":true,\"screen\":true}}";
+                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":false,\"bin\":false,\"cmd\":false,\"control\":true,\"power\":false,\"camera\":true,\"screen\":true,\"recover\":true}}";
         return json(200, j);
     }
 
@@ -382,7 +389,7 @@ final class Api {
         }
     }
 
-    private static Res sendFile(File f) {
+    static Res sendFile(File f) {
         long[] pc = PIECE.get();
         if (pc != null) return sendPiece(f, pc[0], pc[1]);
         long len = f.length();
