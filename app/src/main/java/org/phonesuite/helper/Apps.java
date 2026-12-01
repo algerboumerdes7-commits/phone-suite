@@ -30,7 +30,6 @@ final class Apps {
             ApplicationInfo ai = p.applicationInfo;
             if (ai == null) continue;
             boolean system = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0, updated = (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
-            if (system && !updated) continue;
             if (p.packageName.equals(c.getPackageName())) continue;
             String name;
             try { name = String.valueOf(pm.getApplicationLabel(ai)); } catch (Throwable e) { name = p.packageName; }
@@ -40,7 +39,7 @@ final class Apps {
             first = false;
             sb.append("{\"name\":").append(JSONObject.quote(name)).append(",\"pkg\":").append(JSONObject.quote(p.packageName))
                     .append(",\"version\":").append(JSONObject.quote(p.versionName == null ? "" : p.versionName))
-                    .append(",\"size\":").append(size).append(",\"cache\":0}");
+                    .append(",\"size\":").append(size).append(",\"cache\":0,\"system\":").append(system).append(",\"updated\":").append(updated).append("}");
         }
         return Api.json(200, sb.append(']').toString());
     }
