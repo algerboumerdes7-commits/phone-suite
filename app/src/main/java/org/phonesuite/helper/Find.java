@@ -17,7 +17,9 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.Vibrator;
 import org.json.JSONObject;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -109,23 +111,33 @@ final class Find {
     private static void search(Context c, LocationManager lm, Location stale) {
         final Location[] got = new Location[1];
         final CountDownLatch good = new CountDownLatch(1);
-        HandlerThread ht = new HandlerThread("find-loc-l"); ht.start();
+        final Map<String, Integer> counts = new HashMap<String, Integer>();
+        final StringBuilder events = new StringBuilder();
         final LocationListener li = new LocationListener() {
-            public void onLocationChanged(Location l) { if (got[0] == null || l.getAccuracy() <= got[0].getAccuracy() || l.getTime() - got[0].getTime() > 60000) got[0] = l; if (l.getAccuracy() < 60) good.countDown(); }
-            public void onStatusChanged(String p, int s, Bundle b) { }
-            public void onProviderEnabled(String p) { }
-            public void onProviderDisabled(String p) { }
+            public void onLocationChanged(Location l) {
+                synchronized (counts) { Integer n = counts.get(l.getProvider()); counts.put(String.valueOf(l.getProvider()), n == null ? 1 : n + 1); }
+                if (got[0] == null || l.getAccuracy() <= got[0].getAccuracy() || l.getTime() - got[0].getTime() > 60000) got[0] = l;
+                if (l.getAccuracy() < 60) good.countDown();
+            }
+            public void onStatusChanged(String p, int st, Bundle b) { synchronized (events) { events.append(p).append(" status=").append(st).append("; "); } }
+            public void onProviderEnabled(String p) { synchronized (events) { events.append(p).append(" on; "); } }
+            public void onProviderDisabled(String p) { synchronized (events) { events.append(p).append(" off; "); } }
         };
+        final android.location.GpsStatus.Listener gl = new android.location.GpsStatus.Listener() { public void onGpsStatusChanged(int e) { } };
         try {
-            /* every source, including the passive one: a fix that another app (Maps, say) obtains is delivered here too */
-            for (String p : lm.getAllProviders()) { try { lm.requestLocationUpdates(p, 0, 0, li, ht.getLooper()); } catch (Throwable e) { /* a disabled or missing source */ } }
+            /* same registration as the standalone GPS app that works on this phone: main looper, GPS every second, network every 5 s */
+            List<String> all = lm.getAllProviders();
+            if (all.contains(LocationManager.GPS_PROVIDER)) try { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0.5f, li, Looper.getMainLooper()); } catch (Throwable e) { synchronized (events) { events.append("gps: ").append(e).append("; "); } }
+            if (all.contains(LocationManager.NETWORK_PROVIDER)) try { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 5f, li, Looper.getMainLooper()); } catch (Throwable e) { synchronized (events) { events.append("network: ").append(e).append("; "); } }
+            if (all.contains(LocationManager.PASSIVE_PROVIDER)) try { lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 0, 0, li, Looper.getMainLooper()); } catch (Throwable e) { /* ignore */ }
+            try { lm.addGpsStatusListener(gl); } catch (Throwable e) { /* ignore */ }
             long end = System.currentTimeMillis() + 180000;
             while (System.currentTimeMillis() < end) {
                 if (good.await(2, TimeUnit.SECONDS)) break;
-                if (got[0] != null && System.currentTimeMillis() - got[0].getTime() < 5000 && System.currentTimeMillis() - searchStart > 20000) break;   /* a usable (if rough) fix after 20 s is enough */
+                if (got[0] != null && System.currentTimeMillis() - searchStart > 20000) break;   /* a usable (if rough) fix after 20 s is enough */
             }
         } catch (InterruptedException e) { /* ignore */ }
-        finally { try { lm.removeUpdates(li); } catch (Throwable e) { /* ignore */ } ht.quit(); }
+        finally { try { lm.removeUpdates(li); lm.removeGpsStatusListener(gl); } catch (Throwable e) { /* ignore */ } }
         synchronized (Find.class) {
             if (got[0] != null) found = got[0];
             else if (stale != null) found = stale;
@@ -137,7 +149,8 @@ final class Find {
                     try { on = lm.isProviderEnabled(p); } catch (Throwable e) { /* ignore */ }
                     d.append(p.equals("gps") ? "GPS" : p.equals("network") ? "الشبكة" : p).append(": ").append(on ? "مفعّل" : "مغلق").append(" · ");
                 }
-                failMsg = "لم يصل أي موقع خلال 3 دقائق. حالة المصادر: " + d + "جرّب فتح تطبيق خرائط على الهاتف نفسه ليحدد موقعه، ثم أعد المحاولة هنا (يلتقط التطبيق ما يجده تطبيق الخرائط). وإن كان الهاتف داخل مبنى فاخرج إلى مكان مكشوف.";
+                String ev; synchronized (events) { ev = events.toString(); }
+                failMsg = "لم يصل أي موقع خلال 3 دقائق. حالة المصادر: " + d + "الأحداث: " + (ev.length() == 0 ? "لا شيء" : ev) + "— إن كان تطبيق GPS المنفصل يحدد موقعك فالمشكلة أن النظام لا يعطي الموقع لتطبيق يعمل في الخلفية: جرّب استثناء التطبيق من توفير البطارية وإضافته للتطبيقات المحمية.";
             }
             searching = false;
         }
