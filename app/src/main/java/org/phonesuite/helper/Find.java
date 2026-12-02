@@ -93,11 +93,22 @@ final class Find {
             };
             try {
                 for (String p : provs) if (!p.equals(LocationManager.PASSIVE_PROVIDER)) lm.requestLocationUpdates(p, 0, 0, li, ht.getLooper());
-                done.await(20, TimeUnit.SECONDS);
+                done.await(25, TimeUnit.SECONDS);
             } finally { lm.removeUpdates(li); ht.quit(); }
             if (got[0] != null) best = got[0];
         }
-        if (best == null) return Api.err(504, "لم يحدد الهاتف موقعه خلال 20 ثانية. قد يكون في مكان مغلق.");
+        if (best == null) {
+            StringBuilder d = new StringBuilder();
+            for (String p : lm.getAllProviders()) {
+                if (p.equals(LocationManager.PASSIVE_PROVIDER)) continue;
+                boolean on = false;
+                try { on = lm.isProviderEnabled(p); } catch (Throwable e) { /* ignore */ }
+                d.append(p.equals("gps") ? "GPS" : p.equals("network") ? "الشبكة" : p).append(": ").append(on ? "مفعّل" : "مغلق").append(" · ");
+            }
+            boolean netOn = false;
+            try { netOn = lm.getAllProviders().contains(LocationManager.NETWORK_PROVIDER) && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER); } catch (Throwable e) { /* ignore */ }
+            return Api.err(504, "لم يصل أي موقع خلال 25 ثانية. حالة المصادر: " + d + (netOn ? "الشبكة مفعّلة لكنها لم تعطِ موقعاً: قد تكون خدمات الموقع (Google) غير متوفرة في هذا الهاتف، أو الإنترنت/الواي فاي مطفأ." : "فعّل في إعدادات الموقع وضع «دقة عالية» (GPS مع الشبكة) وشغّل الواي فاي.") + " وإن كان GPS وحده فجرّب الخروج إلى مكان مكشوف.");
+        }
         JSONObject o = new JSONObject().put("lat", best.getLatitude()).put("lng", best.getLongitude()).put("acc", best.hasAccuracy() ? best.getAccuracy() : -1)
                 .put("time", best.getTime()).put("provider", String.valueOf(best.getProvider())).put("age", Math.max(0, (System.currentTimeMillis() - best.getTime()) / 1000));
         return Api.json(200, o.toString());
