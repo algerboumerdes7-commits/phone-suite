@@ -95,7 +95,7 @@ final class Find {
             Location f = found;
             if (f != null && System.currentTimeMillis() - f.getTime() < 120000) return fix(f);
             if (searching) return Api.json(200, "{\"searching\":true,\"elapsed\":" + (System.currentTimeMillis() - searchStart) / 1000 + ",\"info\":" + JSONObject.quote(progress) + "}");
-            if (failMsg != null) { String m = failMsg; failMsg = null; return Api.err(504, m); }
+            if (failMsg != null) { String fm = failMsg; failMsg = null; return Api.err(504, fm); }
             Location best = null;
             for (String p : lm.getProviders(true)) {
                 Location l = null;
