@@ -77,16 +77,24 @@ final class Find {
     private static volatile String failMsg;
 
     /** the first call starts a search that keeps listening for up to 3 minutes (GPS may need that outdoors); the page asks again until it has a position */
-    static Api.Res location(final Context c0) throws Exception {
+    private static volatile boolean cancel;
+    private static volatile String progress = "";
+    private static volatile String mode = "both";
+
+    static Api.Res location(final Context c0, String m, boolean fresh) throws Exception {
         final Context c = c0.getApplicationContext();
         if (Build.VERSION.SDK_INT >= 23 && c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
             return Api.err(501, "لم تُمنح صلاحية الموقع. افتح تطبيق الهاتف واضغط «منح الصلاحيات».");
         final LocationManager lm = (LocationManager) c.getSystemService(Context.LOCATION_SERVICE);
         if (lm.getProviders(true).isEmpty()) return Api.err(409, "خدمة الموقع مغلقة في الهاتف. فعّل «الموقع» من الإعدادات.");
+        if (fresh) {   /* the person pressed the button: forget the old result and any search still running */
+            if (searching) { cancel = true; for (int i = 0; i < 40 && searching; i++) Thread.sleep(100); }
+            found = null; failMsg = null;
+        }
         synchronized (Find.class) {
             Location f = found;
             if (f != null && System.currentTimeMillis() - f.getTime() < 120000) return fix(f);
-            if (searching) return Api.json(200, "{\"searching\":true,\"elapsed\":" + (System.currentTimeMillis() - searchStart) / 1000 + "}");
+            if (searching) return Api.json(200, "{\"searching\":true,\"elapsed\":" + (System.currentTimeMillis() - searchStart) / 1000 + ",\"info\":" + JSONObject.quote(progress) + "}");
             if (failMsg != null) { String m = failMsg; failMsg = null; return Api.err(504, m); }
             Location best = null;
             for (String p : lm.getProviders(true)) {
@@ -95,7 +103,8 @@ final class Find {
                 if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
             }
             if (best != null && System.currentTimeMillis() - best.getTime() < 120000) { found = best; return fix(best); }
-            searching = true; searchStart = System.currentTimeMillis();
+            mode = "gps".equals(m) || "network".equals(m) ? m : "both";
+            searching = true; cancel = false; progress = ""; searchStart = System.currentTimeMillis();
             final Location stale = best;
             new Thread(new Runnable() { public void run() { search(c, lm, stale); } }, "find-loc").start();
         }
@@ -127,19 +136,24 @@ final class Find {
         try {
             /* same registration as the standalone GPS app that works on this phone: main looper, GPS every second, network every 5 s */
             List<String> all = lm.getAllProviders();
-            if (all.contains(LocationManager.GPS_PROVIDER)) try { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0.5f, li, Looper.getMainLooper()); } catch (Throwable e) { synchronized (events) { events.append("gps: ").append(e).append("; "); } }
-            if (all.contains(LocationManager.NETWORK_PROVIDER)) try { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 5f, li, Looper.getMainLooper()); } catch (Throwable e) { synchronized (events) { events.append("network: ").append(e).append("; "); } }
+            boolean useG = !mode.equals("network"), useN = !mode.equals("gps");
+            if (useG && all.contains(LocationManager.GPS_PROVIDER)) try { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0.5f, li, Looper.getMainLooper()); } catch (Throwable e) { synchronized (events) { events.append("gps: ").append(e).append("; "); } }
+            if (useN && all.contains(LocationManager.NETWORK_PROVIDER)) try { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 5f, li, Looper.getMainLooper()); } catch (Throwable e) { synchronized (events) { events.append("network: ").append(e).append("; "); } }
             if (all.contains(LocationManager.PASSIVE_PROVIDER)) try { lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 0, 0, li, Looper.getMainLooper()); } catch (Throwable e) { /* ignore */ }
             try { lm.addGpsStatusListener(gl); } catch (Throwable e) { /* ignore */ }
             long end = System.currentTimeMillis() + 180000;
-            while (System.currentTimeMillis() < end) {
+            while (System.currentTimeMillis() < end && !cancel) {
                 if (good.await(2, TimeUnit.SECONDS)) break;
+                StringBuilder pg = new StringBuilder();
+                synchronized (counts) { for (Map.Entry<String, Integer> en : counts.entrySet()) pg.append(en.getKey()).append(": ").append(en.getValue()).append(" · "); }
+                progress = pg.length() == 0 ? "لم تصل أي قراءة بعد" : "القراءات الواردة — " + pg;
                 if (got[0] != null && System.currentTimeMillis() - searchStart > 20000) break;   /* a usable (if rough) fix after 20 s is enough */
             }
         } catch (InterruptedException e) { /* ignore */ }
         finally { try { lm.removeUpdates(li); lm.removeGpsStatusListener(gl); } catch (Throwable e) { /* ignore */ } }
         synchronized (Find.class) {
-            if (got[0] != null) found = got[0];
+            if (cancel) { /* replaced by a new search */ }
+            else if (got[0] != null) found = got[0];
             else if (stale != null) found = stale;
             else {
                 StringBuilder d = new StringBuilder();

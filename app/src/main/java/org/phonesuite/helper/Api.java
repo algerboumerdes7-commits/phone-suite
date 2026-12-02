@@ -178,7 +178,7 @@ final class Api {
             if (path.equals("/api/rec/file") || path.equals("/api/rec/zip")) return Rec.file(c, query(q, "name"), path.endsWith("zip"));
             if (path.equals("/api/find/ring") && method.equals("POST")) return Find.ring(c, body);
             if (path.equals("/api/find/status")) return Find.state();
-            if (path.equals("/api/find/location")) return Find.location(c);
+            if (path.equals("/api/find/location")) return Find.location(c, query(q, "mode"), "1".equals(query(q, "new")));
             if (path.equals("/api/install") && method.equals("POST")) return Inst.install(c, body);
             if (path.equals("/api/install/status")) return Inst.status();
             if (path.equals("/api/recover/start") && method.equals("POST")) return Recover.start(c, body);
