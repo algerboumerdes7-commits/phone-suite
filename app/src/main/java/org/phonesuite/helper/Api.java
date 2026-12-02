@@ -176,6 +176,9 @@ final class Api {
             if (path.equals("/api/sched/stop") && method.equals("POST")) return Rec.stop(body);
             if (path.equals("/api/rec/delete") && method.equals("POST")) return Rec.deleteFile(body);
             if (path.equals("/api/rec/file") || path.equals("/api/rec/zip")) return Rec.file(c, query(q, "name"), path.endsWith("zip"));
+            if (path.equals("/api/find/ring") && method.equals("POST")) return Find.ring(c, body);
+            if (path.equals("/api/find/status")) return Find.state();
+            if (path.equals("/api/find/location")) return Find.location(c);
             if (path.equals("/api/install") && method.equals("POST")) return Inst.install(c, body);
             if (path.equals("/api/install/status")) return Inst.status();
             if (path.equals("/api/recover/start") && method.equals("POST")) return Recover.start(c, body);
@@ -232,7 +235,7 @@ final class Api {
                 ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
                 ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
                 ",\"features\":{\"messages\":true,\"contacts\":true,\"calls\":true,\"music\":true,\"documents\":true," +
-                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":true,\"bin\":false,\"cmd\":false,\"control\":true,\"power\":false,\"camera\":true,\"screen\":true,\"recover\":true,\"install\":true,\"sched\":true}}";
+                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":true,\"bin\":false,\"cmd\":false,\"control\":true,\"power\":false,\"camera\":true,\"screen\":true,\"recover\":true,\"install\":true,\"find\":true,\"sched\":true}}";
         return json(200, j);
     }
 

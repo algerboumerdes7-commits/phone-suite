@@ -192,7 +192,7 @@ public class RelayService extends Service {
                     final JSONObject cmd = cs.getJSONObject(i);
                     Runnable job = new Runnable() { public void run() { handle(cmd); } };
                     String pl = cmd.optJSONObject("payload") == null ? "" : cmd.optJSONObject("payload").optString("path", "");
-                    if (pl.startsWith("/api/screen") || pl.startsWith("/api/camera") || pl.startsWith("/api/files/chunk")) slow.execute(job); else pool.execute(job);
+                    if (pl.startsWith("/api/screen") || pl.startsWith("/api/camera") || pl.startsWith("/api/find/location") || pl.startsWith("/api/files/chunk")) slow.execute(job); else pool.execute(job);
                 }
             } catch (HttpErr e) {
                 state = 2;
