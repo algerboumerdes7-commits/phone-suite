@@ -105,6 +105,12 @@ final class Cam {
         if (id < 0 || id >= Camera.getNumberOfCameras()) throw new IllegalArgumentException("كاميرا غير موجودة.");
         cam = Camera.open(id);
         curId = id;
+        /* the phone's own camera app has priority: when it (or any app in front) takes the camera, let go at once and open again on the next request */
+        cam.setErrorCallback(new Camera.ErrorCallback() {
+            public void onError(int error, Camera c) {
+                new Thread(new Runnable() { public void run() { release(); } }, "cam-yield").start();
+            }
+        });
         tex = new SurfaceTexture(10);   /* kept in a field: if it is garbage collected the preview stops and the picture never arrives */
         cam.setPreviewTexture(tex);
         Camera.Parameters p = cam.getParameters();

@@ -326,6 +326,7 @@ public class Rec extends BroadcastReceiver {
     private static void video(Context c, int id, boolean screen, int src, int dur, File out) throws Exception {
         android.media.MediaRecorder r = new android.media.MediaRecorder();
         Camera cam = null; android.hardware.display.VirtualDisplay vd = null; boolean started = false;
+        final boolean[] lost = new boolean[1];
         try {
             if (screen) {
                 android.media.projection.MediaProjection mp = Scr.proj(c);
@@ -350,6 +351,7 @@ public class Rec extends BroadcastReceiver {
                 for (int i = 0; i < Camera.getNumberOfCameras(); i++) { Camera.CameraInfo ci = new Camera.CameraInfo(); Camera.getCameraInfo(i, ci); if (ci.facing == want) { cid = i; break; } }
                 if (cid < 0) throw new Exception("هذه الكاميرا غير موجودة في الهاتف.");
                 cam = Camera.open(cid);
+                cam.setErrorCallback(new Camera.ErrorCallback() { public void onError(int e, Camera c) { lost[0] = true; } });
                 tex = new android.graphics.SurfaceTexture(11);
                 cam.setPreviewTexture(tex);
                 cam.startPreview();
@@ -368,9 +370,10 @@ public class Rec extends BroadcastReceiver {
                 r.prepare(); r.start(); started = true;
             }
             long end = System.currentTimeMillis() + dur * 1000L;
-            while (System.currentTimeMillis() < end && !stopped(id)) { Thread.sleep(200); if (screen) Wake.keep(c); }
+            while (System.currentTimeMillis() < end && !stopped(id) && !lost[0]) { Thread.sleep(200); if (screen) Wake.keep(c); }
+            if (lost[0]) setErr(id, "توقف التسجيل لأن تطبيق آخر (كاميرا الهاتف مثلاً) أخذ الكاميرا. يُحفظ ما سُجّل قبل ذلك.");
         } finally {
-            try { if (started) r.stop(); } catch (Throwable e) { out.delete(); setErr(id, "انتهى التسجيل قبل أن يُكتب أي ملف."); }
+            try { if (started) r.stop(); } catch (Throwable e) { out.delete(); setErr(id, lost[0] ? "أخذ تطبيق آخر الكاميرا قبل أن يُكتب أي ملف." : "انتهى التسجيل قبل أن يُكتب أي ملف."); }
             try { r.reset(); } catch (Throwable e) { /* ignore */ }
             try { r.release(); } catch (Throwable e) { /* ignore */ }
             if (vd != null) try { vd.release(); } catch (Throwable e) { /* ignore */ }
