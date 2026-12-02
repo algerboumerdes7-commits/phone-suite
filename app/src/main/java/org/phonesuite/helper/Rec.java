@@ -117,14 +117,14 @@ public class Rec extends BroadcastReceiver {
         JSONObject o = new JSONObject();
         o.put("now", fmt("yyyy-MM-dd HH:mm:ss", now)).put("mic", true).put("sys", false).put("cam", Camera.getNumberOfCameras() > 0).put("dir", dir().getAbsolutePath());
         JSONArray items = new JSONArray(), a = load(c);
-        String[] tn = {"audio", "camera", "screen"};
+        String[] tn = {"audio", "camera", "screen", "video", "screenvideo"};
         for (int i = 0; i < a.length(); i++) {
             JSONObject s = a.getJSONObject(i);
             int id = s.getInt("id");
             Long st; String er;
             synchronized (running) { st = running.get(id); er = errs.get(id); }
             long nx = s.optBoolean("on", true) ? nextAfter(s, now) : -1;
-            items.put(new JSONObject().put("id", id).put("on", s.optBoolean("on", true)).put("type", tn[Math.max(0, Math.min(2, s.optInt("type")))])
+            items.put(new JSONObject().put("id", id).put("on", s.optBoolean("on", true)).put("type", tn[Math.max(0, Math.min(4, s.optInt("type")))])
                     .put("src", s.optInt("src")).put("mg", 100).put("sg", 100).put("nr", 0).put("agc", 0).put("rate", 22050).put("bits", 16)
                     .put("days", s.optInt("days")).put("time", String.format(Locale.US, "%02d:%02d", s.optInt("hh"), s.optInt("mm")))
                     .put("dur", s.optInt("dur")).put("interval", s.optInt("interval")).put("date", s.optInt("date"))
@@ -148,8 +148,8 @@ public class Rec extends BroadcastReceiver {
     static Api.Res save(Context c, String body) throws Exception {
         JSONObject o = new JSONObject(body);
         int id = o.optInt("id", 0), type = o.optInt("type", 0), days = o.optInt("days", 0) & 127, hh = o.optInt("hh", 0), mm = o.optInt("mm", 0);
-        if (type < 0 || type > 2 || hh < 0 || hh > 23 || mm < 0 || mm > 59) return Api.err(400, "بيانات الجدولة غير صالحة.");
-        int dur = Math.max(10, Math.min(type == 0 ? 86400 : 604800, o.optInt("dur", 300))), iv = Math.max(2, Math.min(3600, o.optInt("interval", 10)));
+        if (type < 0 || type > 4 || hh < 0 || hh > 23 || mm < 0 || mm > 59) return Api.err(400, "بيانات الجدولة غير صالحة.");
+        int dur = Math.max(10, Math.min(type == 0 ? 86400 : type >= 3 ? 3600 : 604800, o.optInt("dur", 300))), iv = Math.max(2, Math.min(3600, o.optInt("interval", 10)));
         int date = o.optInt("date", 0), src = Math.max(0, Math.min(1, o.optInt("src", 0)));
         if (days == 0 && date < 20200101) {   /* one-time without a date: the next time the clock reaches it */
             Calendar k = Calendar.getInstance();
@@ -158,7 +158,7 @@ public class Rec extends BroadcastReceiver {
         }
         String nm = o.optString("name", "").replace('|', ' ').replace('\n', ' ').trim();
         if (nm.length() > 40) nm = nm.substring(0, 40);
-        if (nm.length() == 0) nm = type == 0 ? "تسجيل صوت" : type == 1 ? "صور الكاميرا" : "صور الشاشة";
+        if (nm.length() == 0) nm = type == 0 ? "تسجيل صوت" : type == 1 ? "صور الكاميرا" : type == 2 ? "صور الشاشة" : type == 3 ? "فيديو الكاميرا" : "فيديو الشاشة";
         synchronized (Rec.class) {
             JSONArray a = load(c);
             JSONObject x = null;
@@ -204,8 +204,8 @@ public class Rec extends BroadcastReceiver {
         if (s == null) return Api.err(404, "هذه الجدولة غير موجودة.");
         synchronized (running) { if (running.containsKey(id)) return Api.err(400, "التسجيل يعمل الآن."); }
         int t = s.optInt("type");
-        if (t != 2 && !has(c, t == 0 ? Manifest.permission.RECORD_AUDIO : Manifest.permission.CAMERA)) return Api.err(501, t == 0 ? "لم تُمنح صلاحية الميكروفون. افتح تطبيق الهاتف واضغط «منح الصلاحيات»." : "لم تُمنح صلاحية الكاميرا. افتح تطبيق الهاتف واضغط «منح الصلاحيات».");
-        if (t == 2 && !Scr.granted()) return Api.err(501, "تصوير الشاشة يحتاج إذناً: افتح تطبيق الهاتف واضغط «السماح بعرض الشاشة».");
+        if (t != 2 && t != 4 && !has(c, t == 0 ? Manifest.permission.RECORD_AUDIO : Manifest.permission.CAMERA)) return Api.err(501, t == 0 ? "لم تُمنح صلاحية الميكروفون. افتح تطبيق الهاتف واضغط «منح الصلاحيات»." : "لم تُمنح صلاحية الكاميرا. افتح تطبيق الهاتف واضغط «منح الصلاحيات».");
+        if ((t == 2 || t == 4) && !Scr.granted()) return Api.err(501, "تصوير الشاشة يحتاج إذناً: افتح تطبيق الهاتف واضغط «السماح بعرض الشاشة».");
         return launch(c, id) ? Api.json(200, "{\"ok\":true}") : Api.err(500, "تعذّر بدء التسجيل.");
     }
 
@@ -267,6 +267,7 @@ public class Rec extends BroadcastReceiver {
                 String stamp = fmt("yyyyMMdd_HHmmss", System.currentTimeMillis());
                 int t = s.optInt("type");
                 if (t == 0) audio(c, id, dur, new File(dir(), "s" + id + "_audio_" + stamp + ".wav"));
+                else if (t >= 3) video(c, id, t == 4, s.optInt("src"), dur, new File(dir(), "s" + id + "_" + (t == 3 ? "video" : "screenvideo") + "_" + stamp + ".mp4"));
                 else photos(c, id, t, s.optInt("src"), dur, s.optInt("interval", 10), new File(dir(), "s" + id + "_" + (t == 1 ? "camera" : "screen") + "_" + stamp));
             } catch (Throwable e) { setErr(id, e.getMessage() == null ? e.toString() : e.getMessage()); }
             finally {
@@ -320,6 +321,64 @@ public class Rec extends BroadcastReceiver {
         }
     }
     private static void le(ByteArrayOutputStream o, long v, int n) { for (int i = 0; i < n; i++) o.write((int) (v >> (8 * i)) & 255); }
+
+    /** one MP4 file: the camera (with sound when allowed) or the screen */
+    private static void video(Context c, int id, boolean screen, int src, int dur, File out) throws Exception {
+        android.media.MediaRecorder r = new android.media.MediaRecorder();
+        Camera cam = null; android.hardware.display.VirtualDisplay vd = null; boolean started = false;
+        try {
+            if (screen) {
+                android.media.projection.MediaProjection mp = Scr.proj(c);
+                if (mp == null) throw new Exception("لم يُسمح بعرض الشاشة. افتح تطبيق الهاتف واضغط «السماح بعرض الشاشة».");
+                android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+                ((android.view.WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+                float k = Math.min(1f, 720f / Math.min(dm.widthPixels, dm.heightPixels));
+                int w = Math.round(dm.widthPixels * k) & ~1, h = Math.round(dm.heightPixels * k) & ~1;
+                r.setVideoSource(MediaRecorder.VideoSource.SURFACE);
+                r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+                r.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
+                r.setVideoSize(w, h); r.setVideoFrameRate(15); r.setVideoEncodingBitRate(1500000);
+                r.setOutputFile(out.getAbsolutePath());
+                r.prepare();
+                vd = mp.createVirtualDisplay("phonesuite-rec", w, h, dm.densityDpi, android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.getSurface(), null, null);
+                Wake.keep(c);
+                r.start(); started = true;
+            } else {
+                if (!has(c, Manifest.permission.CAMERA)) throw new Exception("لم تُمنح صلاحية الكاميرا.");
+                Cam.release(); Mic.stop();
+                int want = src == 1 ? Camera.CameraInfo.CAMERA_FACING_FRONT : Camera.CameraInfo.CAMERA_FACING_BACK, cid = -1;
+                for (int i = 0; i < Camera.getNumberOfCameras(); i++) { Camera.CameraInfo ci = new Camera.CameraInfo(); Camera.getCameraInfo(i, ci); if (ci.facing == want) { cid = i; break; } }
+                if (cid < 0) throw new Exception("هذه الكاميرا غير موجودة في الهاتف.");
+                cam = Camera.open(cid);
+                tex = new android.graphics.SurfaceTexture(11);
+                cam.setPreviewTexture(tex);
+                cam.startPreview();
+                cam.unlock();
+                r.setCamera(cam);
+                boolean mic = has(c, Manifest.permission.RECORD_AUDIO);
+                if (mic) r.setAudioSource(MediaRecorder.AudioSource.CAMCORDER);
+                r.setVideoSource(MediaRecorder.VideoSource.CAMERA);
+                android.media.CamcorderProfile pr = android.media.CamcorderProfile.hasProfile(cid, android.media.CamcorderProfile.QUALITY_480P) ? android.media.CamcorderProfile.get(cid, android.media.CamcorderProfile.QUALITY_480P) : android.media.CamcorderProfile.get(cid, android.media.CamcorderProfile.QUALITY_LOW);
+                if (mic) r.setProfile(pr);
+                else { r.setOutputFormat(pr.fileFormat); r.setVideoFrameRate(pr.videoFrameRate); r.setVideoSize(pr.videoFrameWidth, pr.videoFrameHeight); r.setVideoEncodingBitRate(pr.videoBitRate); r.setVideoEncoder(pr.videoCodec); }
+                Camera.CameraInfo ci = new Camera.CameraInfo(); Camera.getCameraInfo(cid, ci);
+                r.setOrientationHint(ci.orientation);
+                r.setOutputFile(out.getAbsolutePath());
+                r.setPreviewDisplay(new android.view.Surface(tex));
+                r.prepare(); r.start(); started = true;
+            }
+            long end = System.currentTimeMillis() + dur * 1000L;
+            while (System.currentTimeMillis() < end && !stopped(id)) { Thread.sleep(200); if (screen) Wake.keep(c); }
+        } finally {
+            try { if (started) r.stop(); } catch (Throwable e) { out.delete(); setErr(id, "انتهى التسجيل قبل أن يُكتب أي ملف."); }
+            try { r.reset(); } catch (Throwable e) { /* ignore */ }
+            try { r.release(); } catch (Throwable e) { /* ignore */ }
+            if (vd != null) try { vd.release(); } catch (Throwable e) { /* ignore */ }
+            if (cam != null) { try { cam.lock(); } catch (Throwable e) { /* ignore */ } try { cam.stopPreview(); } catch (Throwable e) { /* ignore */ } try { cam.release(); } catch (Throwable e) { /* ignore */ } }
+            if (!started) out.delete();
+        }
+    }
+    private static android.graphics.SurfaceTexture tex;
 
     private static void photos(Context c, int id, int type, int src, int dur, int iv, File folder) throws Exception {
         int cam = 0;
