@@ -2,6 +2,7 @@ package org.phonesuite.helper;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationListener;
@@ -77,9 +78,10 @@ final class Find {
     private static volatile String failMsg;
 
     /** the first call starts a search that keeps listening for up to 3 minutes (GPS may need that outdoors); the page asks again until it has a position */
-    private static volatile boolean cancel;
-    private static volatile String progress = "";
-    private static volatile String mode = "both";
+    static volatile boolean cancel;
+    static volatile String progress = "";
+    static volatile String mode = "both";
+    private static volatile Location staleLoc;
 
     static Api.Res location(final Context c0, String m, boolean fresh) throws Exception {
         final Context c = c0.getApplicationContext();
@@ -106,9 +108,34 @@ final class Find {
             mode = "gps".equals(m) || "network".equals(m) ? m : "both";
             searching = true; cancel = false; progress = ""; searchStart = System.currentTimeMillis();
             final Location stale = best;
-            new Thread(new Runnable() { public void run() { search(c, lm, stale); } }, "find-loc").start();
+            staleLoc = stale;
+            /* first choice: a small screen in front, because the phone gives location to a visible app (as the standalone GPS app shows) */
+            boolean shown = false;
+            try { c.startActivity(new Intent(c, LocActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); shown = true; } catch (Throwable e) { /* fall back to the background search */ }
+            if (!shown) new Thread(new Runnable() { public void run() { search(c, lm, stale); } }, "find-loc").start();
         }
         return Api.json(200, "{\"searching\":true,\"elapsed\":0}");
+    }
+
+    /** called by the screen when it is done */
+    static synchronized void complete(Location got, String fail) {
+        if (!cancel) {
+            if (got != null) found = got;
+            else if (staleLoc != null) found = staleLoc;
+            else failMsg = fail;
+        }
+        searching = false;
+    }
+
+    static String failText(LocationManager lm, String ev) {
+        StringBuilder d = new StringBuilder();
+        for (String p : lm.getAllProviders()) {
+            if (p.equals(LocationManager.PASSIVE_PROVIDER)) continue;
+            boolean on = false;
+            try { on = lm.isProviderEnabled(p); } catch (Throwable e) { /* ignore */ }
+            d.append(p.equals("gps") ? "GPS" : p.equals("network") ? "الشبكة" : p).append(": ").append(on ? "مفعّل" : "مغلق").append(" · ");
+        }
+        return "لم يصل أي موقع. حالة المصادر: " + d + "الأحداث: " + (ev.length() == 0 ? "لا شيء" : ev) + "— تأكد أن «الموقع» مفعّل في الهاتف وأن وضع توفير الطاقة مغلق.";
     }
 
     private static Api.Res fix(Location b) throws Exception {
