@@ -69,48 +69,77 @@ final class Find {
 
     static synchronized Api.Res state() { return Api.json(200, "{\"ringing\":" + (mp != null) + "}"); }
 
-    static Api.Res location(Context c) throws Exception {
+    private static volatile Location found;
+    private static volatile boolean searching;
+    private static volatile long searchStart;
+    private static volatile String failMsg;
+
+    /** the first call starts a search that keeps listening for up to 3 minutes (GPS may need that outdoors); the page asks again until it has a position */
+    static Api.Res location(final Context c0) throws Exception {
+        final Context c = c0.getApplicationContext();
         if (Build.VERSION.SDK_INT >= 23 && c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
             return Api.err(501, "لم تُمنح صلاحية الموقع. افتح تطبيق الهاتف واضغط «منح الصلاحيات».");
         final LocationManager lm = (LocationManager) c.getSystemService(Context.LOCATION_SERVICE);
-        List<String> provs = lm.getProviders(true);
-        if (provs.isEmpty()) return Api.err(409, "خدمة الموقع مغلقة في الهاتف. فعّل «الموقع» من الإعدادات.");
-        Location best = null;
-        for (String p : provs) {
-            Location l = null;
-            try { l = lm.getLastKnownLocation(p); } catch (SecurityException e) { /* ignore */ }
-            if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
-        }
-        if (best == null || System.currentTimeMillis() - best.getTime() > 120000) {
-            final Location[] got = new Location[1];
-            final CountDownLatch done = new CountDownLatch(1);
-            HandlerThread ht = new HandlerThread("find-loc"); ht.start();
-            final LocationListener li = new LocationListener() {
-                public void onLocationChanged(Location l) { if (got[0] == null || l.getAccuracy() < got[0].getAccuracy()) got[0] = l; if (l.getAccuracy() < 60) done.countDown(); }
-                public void onStatusChanged(String p, int s, Bundle b) { }
-                public void onProviderEnabled(String p) { }
-                public void onProviderDisabled(String p) { }
-            };
-            try {
-                for (String p : provs) if (!p.equals(LocationManager.PASSIVE_PROVIDER)) lm.requestLocationUpdates(p, 0, 0, li, ht.getLooper());
-                done.await(25, TimeUnit.SECONDS);
-            } finally { lm.removeUpdates(li); ht.quit(); }
-            if (got[0] != null) best = got[0];
-        }
-        if (best == null) {
-            StringBuilder d = new StringBuilder();
-            for (String p : lm.getAllProviders()) {
-                if (p.equals(LocationManager.PASSIVE_PROVIDER)) continue;
-                boolean on = false;
-                try { on = lm.isProviderEnabled(p); } catch (Throwable e) { /* ignore */ }
-                d.append(p.equals("gps") ? "GPS" : p.equals("network") ? "الشبكة" : p).append(": ").append(on ? "مفعّل" : "مغلق").append(" · ");
+        if (lm.getProviders(true).isEmpty()) return Api.err(409, "خدمة الموقع مغلقة في الهاتف. فعّل «الموقع» من الإعدادات.");
+        synchronized (Find.class) {
+            Location f = found;
+            if (f != null && System.currentTimeMillis() - f.getTime() < 120000) return fix(f);
+            if (searching) return Api.json(200, "{\"searching\":true,\"elapsed\":" + (System.currentTimeMillis() - searchStart) / 1000 + "}");
+            if (failMsg != null) { String m = failMsg; failMsg = null; return Api.err(504, m); }
+            Location best = null;
+            for (String p : lm.getProviders(true)) {
+                Location l = null;
+                try { l = lm.getLastKnownLocation(p); } catch (SecurityException e) { /* ignore */ }
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
             }
-            boolean netOn = false;
-            try { netOn = lm.getAllProviders().contains(LocationManager.NETWORK_PROVIDER) && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER); } catch (Throwable e) { /* ignore */ }
-            return Api.err(504, "لم يصل أي موقع خلال 25 ثانية. حالة المصادر: " + d + (netOn ? "الشبكة مفعّلة لكنها لم تعطِ موقعاً: قد تكون خدمات الموقع (Google) غير متوفرة في هذا الهاتف، أو الإنترنت/الواي فاي مطفأ." : "فعّل في إعدادات الموقع وضع «دقة عالية» (GPS مع الشبكة) وشغّل الواي فاي.") + " وإن كان GPS وحده فجرّب الخروج إلى مكان مكشوف.");
+            if (best != null && System.currentTimeMillis() - best.getTime() < 120000) { found = best; return fix(best); }
+            searching = true; searchStart = System.currentTimeMillis();
+            final Location stale = best;
+            new Thread(new Runnable() { public void run() { search(c, lm, stale); } }, "find-loc").start();
         }
-        JSONObject o = new JSONObject().put("lat", best.getLatitude()).put("lng", best.getLongitude()).put("acc", best.hasAccuracy() ? best.getAccuracy() : -1)
-                .put("time", best.getTime()).put("provider", String.valueOf(best.getProvider())).put("age", Math.max(0, (System.currentTimeMillis() - best.getTime()) / 1000));
+        return Api.json(200, "{\"searching\":true,\"elapsed\":0}");
+    }
+
+    private static Api.Res fix(Location b) throws Exception {
+        JSONObject o = new JSONObject().put("lat", b.getLatitude()).put("lng", b.getLongitude()).put("acc", b.hasAccuracy() ? b.getAccuracy() : -1)
+                .put("time", b.getTime()).put("provider", String.valueOf(b.getProvider())).put("age", Math.max(0, (System.currentTimeMillis() - b.getTime()) / 1000));
         return Api.json(200, o.toString());
+    }
+
+    private static void search(Context c, LocationManager lm, Location stale) {
+        final Location[] got = new Location[1];
+        final CountDownLatch good = new CountDownLatch(1);
+        HandlerThread ht = new HandlerThread("find-loc-l"); ht.start();
+        final LocationListener li = new LocationListener() {
+            public void onLocationChanged(Location l) { if (got[0] == null || l.getAccuracy() <= got[0].getAccuracy() || l.getTime() - got[0].getTime() > 60000) got[0] = l; if (l.getAccuracy() < 60) good.countDown(); }
+            public void onStatusChanged(String p, int s, Bundle b) { }
+            public void onProviderEnabled(String p) { }
+            public void onProviderDisabled(String p) { }
+        };
+        try {
+            /* every source, including the passive one: a fix that another app (Maps, say) obtains is delivered here too */
+            for (String p : lm.getAllProviders()) { try { lm.requestLocationUpdates(p, 0, 0, li, ht.getLooper()); } catch (Throwable e) { /* a disabled or missing source */ } }
+            long end = System.currentTimeMillis() + 180000;
+            while (System.currentTimeMillis() < end) {
+                if (good.await(2, TimeUnit.SECONDS)) break;
+                if (got[0] != null && System.currentTimeMillis() - got[0].getTime() < 5000 && System.currentTimeMillis() - searchStart > 20000) break;   /* a usable (if rough) fix after 20 s is enough */
+            }
+        } catch (InterruptedException e) { /* ignore */ }
+        finally { try { lm.removeUpdates(li); } catch (Throwable e) { /* ignore */ } ht.quit(); }
+        synchronized (Find.class) {
+            if (got[0] != null) found = got[0];
+            else if (stale != null) found = stale;
+            else {
+                StringBuilder d = new StringBuilder();
+                for (String p : lm.getAllProviders()) {
+                    if (p.equals(LocationManager.PASSIVE_PROVIDER)) continue;
+                    boolean on = false;
+                    try { on = lm.isProviderEnabled(p); } catch (Throwable e) { /* ignore */ }
+                    d.append(p.equals("gps") ? "GPS" : p.equals("network") ? "الشبكة" : p).append(": ").append(on ? "مفعّل" : "مغلق").append(" · ");
+                }
+                failMsg = "لم يصل أي موقع خلال 3 دقائق. حالة المصادر: " + d + "جرّب فتح تطبيق خرائط على الهاتف نفسه ليحدد موقعه، ثم أعد المحاولة هنا (يلتقط التطبيق ما يجده تطبيق الخرائط). وإن كان الهاتف داخل مبنى فاخرج إلى مكان مكشوف.";
+            }
+            searching = false;
+        }
     }
 }
