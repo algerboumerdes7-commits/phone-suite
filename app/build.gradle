@@ -14,6 +14,16 @@ android {
         versionName '2026.11.28.1'
     }
 
+    // one fixed signing key for every build, so a new APK can always be installed over the old one
+    signingConfigs {
+        debug {
+            storeFile file('phonesuite.keystore')
+            storePassword 'phonesuite'
+            keyAlias 'phonesuite'
+            keyPassword 'phonesuite'
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
