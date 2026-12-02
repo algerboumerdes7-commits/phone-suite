@@ -125,7 +125,7 @@ public class Rec extends BroadcastReceiver {
             synchronized (running) { st = running.get(id); er = errs.get(id); }
             long nx = s.optBoolean("on", true) ? nextAfter(s, now) : -1;
             items.put(new JSONObject().put("id", id).put("on", s.optBoolean("on", true)).put("type", tn[Math.max(0, Math.min(4, s.optInt("type")))])
-                    .put("src", s.optInt("src")).put("mg", 100).put("sg", 100).put("nr", 0).put("agc", 0).put("rate", 22050).put("bits", 16)
+                    .put("src", s.optInt("src")).put("scr", s.optInt("scr")).put("mg", 100).put("sg", 100).put("nr", 0).put("agc", 0).put("rate", 22050).put("bits", 16)
                     .put("days", s.optInt("days")).put("time", String.format(Locale.US, "%02d:%02d", s.optInt("hh"), s.optInt("mm")))
                     .put("dur", s.optInt("dur")).put("interval", s.optInt("interval")).put("date", s.optInt("date"))
                     .put("running", st != null).put("elapsed", st == null ? 0 : (now - st) / 1000).put("next", nx > 0 ? fmt("yyyy-MM-dd HH:mm", nx) : "")
@@ -150,7 +150,7 @@ public class Rec extends BroadcastReceiver {
         int id = o.optInt("id", 0), type = o.optInt("type", 0), days = o.optInt("days", 0) & 127, hh = o.optInt("hh", 0), mm = o.optInt("mm", 0);
         if (type < 0 || type > 4 || hh < 0 || hh > 23 || mm < 0 || mm > 59) return Api.err(400, "بيانات الجدولة غير صالحة.");
         int dur = Math.max(10, Math.min(type == 0 ? 86400 : type >= 3 ? 3600 : 604800, o.optInt("dur", 300))), iv = Math.max(2, Math.min(3600, o.optInt("interval", 10)));
-        int date = o.optInt("date", 0), src = Math.max(0, Math.min(1, o.optInt("src", 0)));
+        int date = o.optInt("date", 0), src = Math.max(0, Math.min(1, o.optInt("src", 0))), scr = Math.max(0, Math.min(2, o.optInt("scr", 0)));
         if (days == 0 && date < 20200101) {   /* one-time without a date: the next time the clock reaches it */
             Calendar k = Calendar.getInstance();
             if (hh * 60 + mm <= k.get(Calendar.HOUR_OF_DAY) * 60 + k.get(Calendar.MINUTE)) k.add(Calendar.DAY_OF_YEAR, 1);
@@ -169,7 +169,7 @@ public class Rec extends BroadcastReceiver {
                 x = new JSONObject().put("id", nid); a.put(x);
                 Prefs.p(c).edit().putInt("sched_next", nid + 1).apply();
             }
-            x.put("on", o.optInt("on", 1) != 0).put("type", type).put("src", src).put("days", days).put("hh", hh).put("mm", mm).put("dur", dur).put("interval", iv).put("date", date).put("name", nm)
+            x.put("on", o.optInt("on", 1) != 0).put("type", type).put("src", src).put("scr", scr).put("days", days).put("hh", hh).put("mm", mm).put("dur", dur).put("interval", iv).put("date", date).put("name", nm)
                     .put("last", System.currentTimeMillis());   /* a time that has already passed does not start retroactively */
             store(c, a);
         }
@@ -207,6 +207,30 @@ public class Rec extends BroadcastReceiver {
         if (t != 2 && t != 4 && !has(c, t == 0 ? Manifest.permission.RECORD_AUDIO : Manifest.permission.CAMERA)) return Api.err(501, t == 0 ? "لم تُمنح صلاحية الميكروفون. افتح تطبيق الهاتف واضغط «منح الصلاحيات»." : "لم تُمنح صلاحية الكاميرا. افتح تطبيق الهاتف واضغط «منح الصلاحيات».");
         if ((t == 2 || t == 4) && !Scr.granted()) return Api.err(501, "تصوير الشاشة يحتاج إذناً: افتح تطبيق الهاتف واضغط «السماح بعرض الشاشة».");
         return launch(c, id) ? Api.json(200, "{\"ok\":true}") : Api.err(500, "تعذّر بدء التسجيل.");
+    }
+
+    /** scr: 0 any state, 1 only while the screen is off or locked, 2 only while the screen is on and unlocked */
+    @SuppressWarnings("deprecation")
+    private static boolean okScr(Context c, int scr) {
+        if (scr == 0) return true;
+        boolean locked;
+        try {
+            PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+            android.app.KeyguardManager km = (android.app.KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+            boolean on = Build.VERSION.SDK_INT >= 20 ? pm.isInteractive() : pm.isScreenOn();
+            locked = !on || (Build.VERSION.SDK_INT >= 22 ? km.isKeyguardLocked() : km.inKeyguardRestrictedInputMode());
+        } catch (Throwable e) { return true; }
+        return scr == 1 ? locked : !locked;
+    }
+
+    /** waits (until the schedule's time is over) for the screen to reach the wanted state */
+    private static boolean waitScr(Context c, int id, int scr, long end) throws InterruptedException {
+        while (System.currentTimeMillis() < end && !stopped(id)) {
+            if (okScr(c, scr)) return true;
+            Thread.sleep(1000);
+        }
+        if (!stopped(id)) setErr(id, scr == 1 ? "لم تُقفل الشاشة خلال مدة الجدولة، فلم يبدأ التسجيل." : "لم تُفعَّل الشاشة خلال مدة الجدولة، فلم يبدأ التسجيل.");
+        return false;
     }
 
     private static boolean safe(String n) { return n != null && n.length() > 0 && !n.contains("/") && !n.contains("\\") && !n.startsWith("."); }
@@ -266,9 +290,9 @@ public class Rec extends BroadcastReceiver {
                 markRun(c, id, s.optInt("days") == 0);
                 String stamp = fmt("yyyyMMdd_HHmmss", System.currentTimeMillis());
                 int t = s.optInt("type");
-                if (t == 0) audio(c, id, dur, new File(dir(), "s" + id + "_audio_" + stamp + ".wav"));
-                else if (t >= 3) video(c, id, t == 4, s.optInt("src"), dur, new File(dir(), "s" + id + "_" + (t == 3 ? "video" : "screenvideo") + "_" + stamp + ".mp4"));
-                else photos(c, id, t, s.optInt("src"), dur, s.optInt("interval", 10), new File(dir(), "s" + id + "_" + (t == 1 ? "camera" : "screen") + "_" + stamp));
+                if (t == 0) audio(c, id, dur, s.optInt("scr"), new File(dir(), "s" + id + "_audio_" + stamp + ".wav"));
+                else if (t >= 3) video(c, id, t == 4, s.optInt("src"), dur, s.optInt("scr"), new File(dir(), "s" + id + "_" + (t == 3 ? "video" : "screenvideo") + "_" + stamp + ".mp4"));
+                else photos(c, id, t, s.optInt("src"), dur, s.optInt("interval", 10), s.optInt("scr"), new File(dir(), "s" + id + "_" + (t == 1 ? "camera" : "screen") + "_" + stamp));
             } catch (Throwable e) { setErr(id, e.getMessage() == null ? e.toString() : e.getMessage()); }
             finally {
                 synchronized (running) { running.remove(id); stops.remove(id); }
@@ -290,7 +314,9 @@ public class Rec extends BroadcastReceiver {
         } catch (Exception e) { /* ignore */ }
     }
 
-    private static void audio(Context c, int id, int dur, File out) throws Exception {
+    private static void audio(Context c, int id, int dur, int scr, File out) throws Exception {
+        final long lim = System.currentTimeMillis() + dur * 1000L;
+        if (!waitScr(c, id, scr, lim)) return;
         if (!has(c, Manifest.permission.RECORD_AUDIO)) throw new Exception("لم تُمنح صلاحية الميكروفون.");
         Mic.stop();
         final int rate = 22050;
@@ -303,8 +329,8 @@ public class Rec extends BroadcastReceiver {
             f.write(new byte[44]);
             r.startRecording();
             byte[] b = new byte[4096];
-            long end = System.currentTimeMillis() + dur * 1000L;
-            while (System.currentTimeMillis() < end && !stopped(id)) {
+            long end = lim;
+            while (System.currentTimeMillis() < end && !stopped(id) && okScr(c, scr)) {
                 int n = r.read(b, 0, b.length);
                 if (n > 0) { f.write(b, 0, n); bytes += n; } else Thread.sleep(20);
             }
@@ -323,7 +349,9 @@ public class Rec extends BroadcastReceiver {
     private static void le(ByteArrayOutputStream o, long v, int n) { for (int i = 0; i < n; i++) o.write((int) (v >> (8 * i)) & 255); }
 
     /** one MP4 file: the camera (with sound when allowed) or the screen */
-    private static void video(Context c, int id, boolean screen, int src, int dur, File out) throws Exception {
+    private static void video(Context c, int id, boolean screen, int src, int dur, int scr, File out) throws Exception {
+        final long lim = System.currentTimeMillis() + dur * 1000L;
+        if (!waitScr(c, id, scr, lim)) return;
         android.media.MediaRecorder r = new android.media.MediaRecorder();
         Camera cam = null; android.hardware.display.VirtualDisplay vd = null; boolean started = false;
         final boolean[] lost = new boolean[1];
@@ -342,7 +370,7 @@ public class Rec extends BroadcastReceiver {
                 r.setOutputFile(out.getAbsolutePath());
                 r.prepare();
                 vd = mp.createVirtualDisplay("phonesuite-rec", w, h, dm.densityDpi, android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.getSurface(), null, null);
-                Wake.keep(c);
+                if (scr == 0) Wake.keep(c);
                 r.start(); started = true;
             } else {
                 if (!has(c, Manifest.permission.CAMERA)) throw new Exception("لم تُمنح صلاحية الكاميرا.");
@@ -369,8 +397,8 @@ public class Rec extends BroadcastReceiver {
                 r.setPreviewDisplay(new android.view.Surface(tex));
                 r.prepare(); r.start(); started = true;
             }
-            long end = System.currentTimeMillis() + dur * 1000L;
-            while (System.currentTimeMillis() < end && !stopped(id) && !lost[0]) { Thread.sleep(200); if (screen) Wake.keep(c); }
+            long end = lim;
+            while (System.currentTimeMillis() < end && !stopped(id) && !lost[0] && okScr(c, scr)) { Thread.sleep(200); if (screen && scr == 0) Wake.keep(c); }
             if (lost[0]) setErr(id, "توقف التسجيل لأن تطبيق آخر (كاميرا الهاتف مثلاً) أخذ الكاميرا. يُحفظ ما سُجّل قبل ذلك.");
         } finally {
             try { if (started) r.stop(); } catch (Throwable e) { out.delete(); setErr(id, lost[0] ? "أخذ تطبيق آخر الكاميرا قبل أن يُكتب أي ملف." : "انتهى التسجيل قبل أن يُكتب أي ملف."); }
@@ -383,7 +411,7 @@ public class Rec extends BroadcastReceiver {
     }
     private static android.graphics.SurfaceTexture tex;
 
-    private static void photos(Context c, int id, int type, int src, int dur, int iv, File folder) throws Exception {
+    private static void photos(Context c, int id, int type, int src, int dur, int iv, int scr, File folder) throws Exception {
         int cam = 0;
         if (type == 1) {
             if (!has(c, Manifest.permission.CAMERA)) throw new Exception("لم تُمنح صلاحية الكاميرا.");
@@ -399,10 +427,11 @@ public class Rec extends BroadcastReceiver {
             if (due > end) break;
             while (System.currentTimeMillis() < due && !stopped(id)) Thread.sleep(200);
             if (stopped(id)) break;
+            if (!okScr(c, scr)) continue;   /* the screen is not in the wanted state: skip this picture */
             try {
                 Api.Res r;
                 if (type == 1) r = Cam.stuck() ? Api.err(504, "الكاميرا مشغولة.") : Cam.shot(cam, 1280, 80);
-                else { Wake.keep(c); r = Scr.shot(c, 1280, 70); }
+                else { if (scr == 0) Wake.keep(c); r = Scr.shot(c, 1280, 70); }
                 if (r.status == 200 && r.body != null) {
                     folder.mkdirs();
                     FileOutputStream o = new FileOutputStream(new File(folder, String.format(Locale.US, "%04d.jpg", ++n)));
