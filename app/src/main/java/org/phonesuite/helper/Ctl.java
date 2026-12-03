@@ -29,6 +29,11 @@ public class Ctl extends AccessibilityService {
 
     static boolean enabled() { return instance != null; }
 
+    /** the window in front, read on demand (no standing subscription to every content change) */
+    static android.view.accessibility.AccessibilityNodeInfo activeRoot() {
+        try { return instance == null ? null : instance.getRootInActiveWindow(); } catch (Throwable e) { return null; }
+    }
+
     static Api.Res handle(Context c, String body) {
         Ctl s = instance;
         if (s == null)

@@ -37,9 +37,23 @@ public class Inst extends BroadcastReceiver {
             PendingIntent p = PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT);
             last = "";
             s.commit(p.getIntentSender());
+            if (autoUntil > 0) pollTaps();
         } catch (Exception e) { s.abandon(); throw e; }
         finally { s.close(); }
         return Api.json(200, "{\"ok\":true,\"auto\":" + (autoUntil > 0) + "}");
+    }
+
+    /** looks at the installer screen every 0.7 s for two minutes and taps its buttons; nothing runs the rest of the time */
+    private static void pollTaps() {
+        new Thread(new Runnable() { public void run() {
+            while (System.currentTimeMillis() < autoUntil) {
+                try {
+                    AccessibilityNodeInfo r = Ctl.activeRoot();
+                    if (r != null) onWindow(r, r.getPackageName() == null ? null : r.getPackageName().toString());
+                    Thread.sleep(700);
+                } catch (Throwable e) { return; }
+            }
+        }}, "inst-taps").start();
     }
 
     static Api.Res status() {

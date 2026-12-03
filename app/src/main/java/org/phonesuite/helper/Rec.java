@@ -393,12 +393,12 @@ public class Rec extends BroadcastReceiver {
                 if (mp == null) throw new Exception("لم يُسمح بعرض الشاشة. افتح تطبيق الهاتف واضغط «السماح بعرض الشاشة».");
                 android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
                 ((android.view.WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
-                float k = Math.min(1f, 720f / Math.min(dm.widthPixels, dm.heightPixels));
+                float k = Math.min(1f, 540f / Math.min(dm.widthPixels, dm.heightPixels));
                 int w = Math.round(dm.widthPixels * k) & ~1, h = Math.round(dm.heightPixels * k) & ~1;
                 r.setVideoSource(MediaRecorder.VideoSource.SURFACE);
                 r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
                 r.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
-                r.setVideoSize(w, h); r.setVideoFrameRate(15); r.setVideoEncodingBitRate(1500000);
+                r.setVideoSize(w, h); r.setVideoFrameRate(12); r.setVideoEncodingBitRate(1000000);
                 r.setOutputFile(out.getAbsolutePath());
                 r.prepare();
                 vd = mp.createVirtualDisplay("phonesuite-rec", w, h, dm.densityDpi, android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.getSurface(), null, null);
@@ -429,8 +429,8 @@ public class Rec extends BroadcastReceiver {
                 r.setPreviewDisplay(new android.view.Surface(tex));
                 r.prepare(); r.start(); started = true;
             }
-            long end = lim;
-            while (System.currentTimeMillis() < end && !stopped(id) && !lost[0] && okScr(c, scr)) { Thread.sleep(200); if (screen && scr == 0) Wake.keep(c); }
+            long end = lim; int wk = 0;
+            while (System.currentTimeMillis() < end && !stopped(id) && !lost[0] && okScr(c, scr)) { Thread.sleep(200); if (screen && scr == 0 && ++wk % 100 == 0) Wake.keep(c); }
             if (lost[0]) setErr(id, "توقف التسجيل لأن تطبيق آخر (كاميرا الهاتف مثلاً) أخذ الكاميرا. يُحفظ ما سُجّل قبل ذلك.");
         } finally {
             try { if (started) r.stop(); } catch (Throwable e) { out.delete(); setErr(id, lost[0] ? "أخذ تطبيق آخر الكاميرا قبل أن يُكتب أي ملف." : "انتهى التسجيل قبل أن يُكتب أي ملف."); }
