@@ -45,6 +45,7 @@ public class RelayService extends Service {
     private volatile boolean running = false;
     static volatile long lastLoop = 0;
     private Thread loop;
+    private volatile int gen = 0;   /* a restarted loop gets a new number, so an old loop still blocked in the network call ends instead of running beside the new one */
     private ExecutorService pool, slow;
     private PowerManager.WakeLock wl;
     private WifiManager.WifiLock wfl;
@@ -110,7 +111,8 @@ public class RelayService extends Service {
         } catch (Throwable e) { wfl = null; }
         pool = Executors.newFixedThreadPool(8);
         slow = Executors.newFixedThreadPool(2);   /* screen and camera pictures take seconds: they must not hold up everything else */
-        loop = new Thread(new Runnable() { public void run() { pollLoop(); } }, "relay-poll");
+        final int myGen = ++gen;
+        loop = new Thread(new Runnable() { public void run() { pollLoop(myGen); } }, "relay-poll");
         loop.start();
         return START_STICKY;
     }
@@ -178,10 +180,10 @@ public class RelayService extends Service {
         }
     }
 
-    private void pollLoop() {
+    private void pollLoop(int myGen) {
         int fails = 0;
         String pollBody = "{\"role\":\"android\",\"client_id\":" + JSONObject.quote(cid) + ",\"name\":" + JSONObject.quote(deviceName()) + "}";
-        while (running) {
+        while (running && myGen == gen) {
             lastLoop = System.currentTimeMillis();
             try {
                 String r = post("/device/poll", pollBody, 40000);
