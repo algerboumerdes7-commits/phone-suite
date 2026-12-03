@@ -114,6 +114,8 @@ final class Api {
             if (i >= 0) { path = rawPath.substring(0, i); q = rawPath.substring(i + 1); }
 
             if (q.contains("len=")) PIECE.set(new long[]{longq(q, "off"), longq(q, "len")}); else PIECE.remove();
+            Act.touch(path, method);
+            if (path.equals("/api/activity")) return Act.state(c);
             if (path.equals("/api/ping")) {
                 return json(200, "{\"app\":\"recover-helper\",\"name\":" + JSONObject.quote(deviceName()) + ",\"defaultOut\":\"\"}");
             }

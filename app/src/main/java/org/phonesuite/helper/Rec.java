@@ -185,6 +185,21 @@ public class Rec extends BroadcastReceiver {
         }
     }
 
+    /** names of the recordings running now, with seconds elapsed */
+    static JSONArray runningNames(Context c) {
+        JSONArray o = new JSONArray();
+        try {
+            JSONArray a = load(c); long now = System.currentTimeMillis();
+            synchronized (running) {
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject s = a.getJSONObject(i); Long st = running.get(s.getInt("id"));
+                    if (st != null) o.put(new JSONObject().put("name", s.optString("name")).put("type", s.optInt("type")).put("sec", (now - st) / 1000));
+                }
+            }
+        } catch (Throwable e) { /* ignore */ }
+        return o;
+    }
+
     static Api.Res limit(Context c, String body) throws Exception {
         if (body != null && body.length() > 0) {
             long mb = Math.max(0, Math.min(1000000, new JSONObject(body).optLong("mb", 0)));
