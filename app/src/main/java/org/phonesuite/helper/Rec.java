@@ -162,6 +162,38 @@ public class Rec extends BroadcastReceiver {
         return Api.json(200, o.toString());
     }
 
+    /** total size of a file or folder */
+    private static long sizeOf(File f) {
+        if (f.isFile()) return f.length();
+        long t = 0; File[] l = f.listFiles();
+        if (l != null) for (File x : l) t += sizeOf(x);
+        return t;
+    }
+
+    /** keeps the recordings folder under the chosen size by deleting the oldest recordings first (never the newest one, never one still being written) */
+    static void prune(Context c) {
+        long max = Prefs.p(c).getLong("rec_max_mb", 0) * 1048576L;
+        if (max <= 0) return;
+        synchronized (running) { if (!running.isEmpty()) return; }
+        File[] l = dir().listFiles();
+        if (l == null || l.length < 2) return;
+        Arrays.sort(l, new Comparator<File>() { public int compare(File a, File b) { return Long.compare(a.lastModified(), b.lastModified()); } });
+        long total = 0; for (File f : l) total += sizeOf(f);
+        for (int i = 0; i < l.length - 1 && total > max; i++) {
+            long s = sizeOf(l[i]); wipe(l[i]); total -= s;
+            log(c, "حُذف التسجيل الأقدم لتوفير المساحة: " + l[i].getName());
+        }
+    }
+
+    static Api.Res limit(Context c, String body) throws Exception {
+        if (body != null && body.length() > 0) {
+            long mb = Math.max(0, Math.min(1000000, new JSONObject(body).optLong("mb", 0)));
+            Prefs.p(c).edit().putLong("rec_max_mb", mb).apply();
+            prune(c);
+        }
+        return Api.json(200, "{\"mb\":" + Prefs.p(c).getLong("rec_max_mb", 0) + ",\"used\":" + sizeOf(dir()) / 1048576L + "}");
+    }
+
     static Api.Res save(Context c, String body) throws Exception {
         JSONObject o = new JSONObject(body);
         int id = o.optInt("id", 0), type = o.optInt("type", 0), days = o.optInt("days", 0) & 127, hh = o.optInt("hh", 0), mm = o.optInt("mm", 0);
@@ -315,6 +347,7 @@ public class Rec extends BroadcastReceiver {
             finally {
                 String res; synchronized (running) { res = errs.get(id); }
                 markResult(c, id, began, planned, res);
+                try { prune(c); } catch (Throwable e) { /* ignore */ }
                 synchronized (running) { running.remove(id); stops.remove(id); }
                 try { if (wl.isHeld()) wl.release(); } catch (Throwable e) { /* ignore */ }
                 check(c);

@@ -171,6 +171,7 @@ final class Api {
             Matcher m = MEDIA.matcher(path);
             if (m.matches()) return mediaFile(c, m.group(1), Long.parseLong(m.group(2)), m.group(3).equals("thumb"));
             if (path.equals("/api/sched")) return method.equals("POST") ? Rec.save(c, body) : Rec.list(c);
+            if (path.equals("/api/sched/limit")) return Rec.limit(c, method.equals("POST") ? body : "");
             if (path.equals("/api/sched/delete") && method.equals("POST")) return Rec.delete(c, body);
             if (path.equals("/api/sched/run") && method.equals("POST")) return Rec.run(c, body);
             if (path.equals("/api/sched/stop") && method.equals("POST")) return Rec.stop(body);
