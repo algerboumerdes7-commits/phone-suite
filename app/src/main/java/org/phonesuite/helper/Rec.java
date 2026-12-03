@@ -432,7 +432,7 @@ public class Rec extends BroadcastReceiver {
             while (System.currentTimeMillis() < end && !stopped(id) && !lost[0] && okScr(c, scr)) { Thread.sleep(200); }
             if (lost[0]) setErr(id, "توقف التسجيل لأن تطبيق آخر (كاميرا الهاتف مثلاً) أخذ الكاميرا. يُحفظ ما سُجّل قبل ذلك.");
         } finally {
-            try { if (started) r.stop(); } catch (Throwable e) { out.delete(); setErr(id, lost[0] ? "أخذ تطبيق آخر الكاميرا قبل أن يُكتب أي ملف." : "انتهى التسجيل قبل أن يُكتب أي ملف."); }
+            try { if (started) r.stop(); } catch (Throwable e) { out.delete(); setErr(id, lost[0] ? "أخذ تطبيق آخر الكاميرا قبل أن يُكتب أي ملف." : (screen ? "لم يُكتب أي ملف: الشاشة كانت مطفأة ولا توجد صورة تُسجَّل. تسجيل الشاشة يحتاج شاشة مضاءة." : "انتهى التسجيل قبل أن يُكتب أي ملف.")); }
             try { r.reset(); } catch (Throwable e) { /* ignore */ }
             try { r.release(); } catch (Throwable e) { /* ignore */ }
             if (vd != null) try { vd.release(); } catch (Throwable e) { /* ignore */ }
