@@ -22,6 +22,11 @@ final class Wake {
     };
 
     @SuppressWarnings("deprecation")
+    /** the screen view and touch control light the screen only if the user left that option on in the page */
+    static boolean viewOn(Context c) { return Prefs.p(c).getBoolean("wake_view", true); }
+
+    static void keepView(Context c) { if (viewOn(c)) keep(c); }
+
     static synchronized void keep(Context c) {
         try {
             Context a = c.getApplicationContext();

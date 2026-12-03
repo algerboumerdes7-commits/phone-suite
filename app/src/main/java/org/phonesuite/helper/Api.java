@@ -139,8 +139,15 @@ final class Api {
             if (path.equals("/api/notifications/clear") && method.equals("POST")) return NotifService.clear();
             Matcher nm = NOTP.matcher(path);
             if (nm.matches() && method.equals("POST")) return NotifService.dismiss(Integer.parseInt(nm.group(1)));
-            if (path.equals("/api/input") && method.equals("POST")) { Wake.keep(c); return Ctl.handle(c, body); }
-            if (path.equals("/api/screen/shot")) { Wake.keep(c); return Scr.shot(c, intq(q, "w", 1280), intq(q, "q", 55)); }
+            if (path.equals("/api/input") && method.equals("POST")) { Wake.keepView(c); return Ctl.handle(c, body); }
+            if (path.equals("/api/wakeview")) {
+                if (method.equals("POST")) Prefs.p(c).edit().putBoolean("wake_view", new JSONObject(body).optBoolean("on", true)).apply();
+                return json(200, "{\"on\":" + Wake.viewOn(c) + "}");
+            }
+            if (path.equals("/api/screen/shot")) {
+                if (!Wake.viewOn(c) && !((android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE)).isInteractive())
+                    return err(409, "الشاشة مطفأة. أضئها على الهاتف، أو فعّل خيار «أضئ الشاشة عند العرض والتحكم».");
+                Wake.keepView(c); return Scr.shot(c, intq(q, "w", 1280), intq(q, "q", 55)); }
             if (path.equals("/api/camera/info")) return Cam.info();
             if (path.equals("/api/camera/audio/pull")) {
                 long pp = -1;
