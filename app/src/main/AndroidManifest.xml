@@ -57,7 +57,6 @@
             </intent-filter>
         </receiver>
 
-        <activity android:name=".LocActivity" android:exported="false" android:excludeFromRecents="true" android:launchMode="singleTask" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver android:name=".Inst" android:exported="false" />
         <receiver android:name=".Rec" android:exported="false" />
 
