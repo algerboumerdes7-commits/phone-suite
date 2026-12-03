@@ -116,6 +116,7 @@ final class Api {
             if (q.contains("len=")) PIECE.set(new long[]{longq(q, "off"), longq(q, "len")}); else PIECE.remove();
             Act.touch(path, method);
             if (path.equals("/api/activity")) return Act.state(c);
+            if (path.equals("/api/selfcheck")) return SelfCheck.run(c);
             if (path.equals("/api/ping")) {
                 return json(200, "{\"app\":\"recover-helper\",\"name\":" + JSONObject.quote(deviceName()) + ",\"defaultOut\":\"\"}");
             }
