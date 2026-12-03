@@ -77,6 +77,23 @@ final class Cam {
 
     static boolean otherInFront() { return otherCam; }
 
+    private static volatile String lastCamPkg;
+    private static volatile Context appCtx;
+
+    /** opens the camera; if the phone's camera app is still holding it from the background, that app is closed and the open is tried once more */
+    static Camera openCamera(int id) {
+        try { return Camera.open(id); }
+        catch (RuntimeException e) {
+            String p = lastCamPkg; Context c = appCtx;
+            if (p == null || c == null) throw e;
+            try {
+                ((android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE)).killBackgroundProcesses(p);
+                Thread.sleep(700);
+            } catch (Throwable x) { /* ignore */ }
+            return Camera.open(id);
+        }
+    }
+
     private static boolean isCameraApp(Context c, String pkg) {
         if (pkg == null) return false;
         if (pkg.toLowerCase().contains("camera")) return true;
@@ -96,7 +113,9 @@ final class Cam {
     /** called by the accessibility service whenever another window comes to the front */
     static void onForeground(Context c, String pkg) {
         if (pkg == null || pkg.equals(c.getPackageName()) || pkg.equals("com.android.systemui") || pkg.equals("android")) return;
+        appCtx = c.getApplicationContext();
         boolean cam2 = isCameraApp(c, pkg);
+        if (cam2) lastCamPkg = pkg;
         if (cam2 == otherCam) return;
         otherCam = cam2;
         if (cam2) new Thread(new Runnable() { public void run() { release(); } }, "cam-yield").start();
@@ -136,7 +155,7 @@ final class Cam {
         if (cam != null && curId == id) return;
         release();
         if (id < 0 || id >= Camera.getNumberOfCameras()) throw new IllegalArgumentException("كاميرا غير موجودة.");
-        cam = Camera.open(id);
+        cam = openCamera(id);
         curId = id;
         /* the phone's own camera app has priority: when it (or any app in front) takes the camera, let go at once and open again on the next request */
         cam.setErrorCallback(new Camera.ErrorCallback() {

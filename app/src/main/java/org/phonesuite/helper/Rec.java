@@ -457,7 +457,7 @@ public class Rec extends BroadcastReceiver {
                 int want = src == 1 ? Camera.CameraInfo.CAMERA_FACING_FRONT : Camera.CameraInfo.CAMERA_FACING_BACK, cid = -1;
                 for (int i = 0; i < Camera.getNumberOfCameras(); i++) { Camera.CameraInfo ci = new Camera.CameraInfo(); Camera.getCameraInfo(i, ci); if (ci.facing == want) { cid = i; break; } }
                 if (cid < 0) throw new Exception("هذه الكاميرا غير موجودة في الهاتف.");
-                cam = Camera.open(cid);
+                cam = Cam.openCamera(cid);
                 cam.setErrorCallback(new Camera.ErrorCallback() { public void onError(int e, Camera c) { lost[0] = true; } });
                 tex = new android.graphics.SurfaceTexture(11);
                 cam.setPreviewTexture(tex);
