@@ -452,6 +452,7 @@ public class Rec extends BroadcastReceiver {
                 r.start(); started = true;
             } else {
                 if (!has(c, Manifest.permission.CAMERA)) throw new Exception("لم تُمنح صلاحية الكاميرا.");
+                if (Cam.otherInFront()) throw new Exception("تطبيق الكاميرا في الهاتف مفتوح الآن، فلم يبدأ التسجيل.");
                 Cam.release(); Mic.stop();
                 int want = src == 1 ? Camera.CameraInfo.CAMERA_FACING_FRONT : Camera.CameraInfo.CAMERA_FACING_BACK, cid = -1;
                 for (int i = 0; i < Camera.getNumberOfCameras(); i++) { Camera.CameraInfo ci = new Camera.CameraInfo(); Camera.getCameraInfo(i, ci); if (ci.facing == want) { cid = i; break; } }
@@ -476,7 +477,7 @@ public class Rec extends BroadcastReceiver {
                 r.prepare(); r.start(); started = true;
             }
             long end = lim; int wk = 0;
-            while (System.currentTimeMillis() < end && !stopped(id) && !lost[0] && okScr(c, scr)) { Thread.sleep(200); }
+            while (System.currentTimeMillis() < end && !stopped(id) && !lost[0] && (screen || !Cam.otherInFront()) && okScr(c, scr)) { Thread.sleep(200); }
             if (lost[0]) setErr(id, "توقف التسجيل لأن تطبيق آخر (كاميرا الهاتف مثلاً) أخذ الكاميرا. يُحفظ ما سُجّل قبل ذلك.");
         } finally {
             try { if (started) r.stop(); } catch (Throwable e) { out.delete(); setErr(id, lost[0] ? "أخذ تطبيق آخر الكاميرا قبل أن يُكتب أي ملف." : (screen ? "لم يُكتب أي ملف: الشاشة كانت مطفأة ولا توجد صورة تُسجَّل. تسجيل الشاشة يحتاج شاشة مضاءة." : "انتهى التسجيل قبل أن يُكتب أي ملف.")); }

@@ -22,6 +22,7 @@ public class Ctl extends AccessibilityService {
 
     @Override protected void onServiceConnected() { instance = this; }
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        try { if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.getPackageName() != null) Cam.onForeground(this, e.getPackageName().toString()); } catch (Throwable x) { /* ignore */ }
         try { if (System.currentTimeMillis() < Inst.autoUntil) Inst.onWindow(getRootInActiveWindow(), e.getPackageName() == null ? null : e.getPackageName().toString()); } catch (Throwable t) { /* ignore */ }
     }
     @Override public void onInterrupt() { }

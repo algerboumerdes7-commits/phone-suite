@@ -4,6 +4,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
+import android.content.Context;
 import android.hardware.Camera;
 
 import org.json.JSONObject;
@@ -70,6 +71,37 @@ final class Cam {
 
     static boolean isOpen() { return cam != null; }
 
+    /* ---- the phone's own camera app has priority ---- */
+    private static volatile boolean otherCam;
+    private static volatile String camApps;   /* packages of the phone's camera apps, found once */
+
+    static boolean otherInFront() { return otherCam; }
+
+    private static boolean isCameraApp(Context c, String pkg) {
+        if (pkg == null) return false;
+        if (pkg.toLowerCase().contains("camera")) return true;
+        if (camApps == null) {
+            StringBuilder sb = new StringBuilder("|");
+            try {
+                for (String act : new String[]{android.provider.MediaStore.ACTION_IMAGE_CAPTURE, android.provider.MediaStore.ACTION_VIDEO_CAPTURE, android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA, android.provider.MediaStore.INTENT_ACTION_VIDEO_CAMERA}) {
+                    for (android.content.pm.ResolveInfo ri : c.getPackageManager().queryIntentActivities(new android.content.Intent(act), 0))
+                        if (ri.activityInfo != null) sb.append(ri.activityInfo.packageName).append('|');
+                }
+            } catch (Throwable e) { /* ignore */ }
+            camApps = sb.toString();
+        }
+        return camApps.contains("|" + pkg + "|");
+    }
+
+    /** called by the accessibility service whenever another window comes to the front */
+    static void onForeground(Context c, String pkg) {
+        if (pkg == null || pkg.equals(c.getPackageName()) || pkg.equals("com.android.systemui") || pkg.equals("android")) return;
+        boolean cam2 = isCameraApp(c, pkg);
+        if (cam2 == otherCam) return;
+        otherCam = cam2;
+        if (cam2) new Thread(new Runnable() { public void run() { release(); } }, "cam-yield").start();
+    }
+
     static synchronized void release() {
         if (cam != null) {
             try { cam.stopPreview(); } catch (Throwable e) { /* already stopped */ }
@@ -100,6 +132,7 @@ final class Cam {
     }
 
     private static void open(int id) throws Exception {
+        if (otherCam) throw new IllegalStateException("الكاميرا مستعملة الآن بتطبيق الكاميرا في الهاتف. تعود تلقائياً عند إغلاقه.");
         if (cam != null && curId == id) return;
         release();
         if (id < 0 || id >= Camera.getNumberOfCameras()) throw new IllegalArgumentException("كاميرا غير موجودة.");
