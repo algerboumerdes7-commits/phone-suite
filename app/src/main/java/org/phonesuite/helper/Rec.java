@@ -72,13 +72,13 @@ public class Rec extends BroadcastReceiver {
         return -1;
     }
     /** a start time in the last 10 minutes that has not been run yet */
-    private static boolean due(JSONObject s, long now) {
+    private static long due(JSONObject s, long now) {
         int days = s.optInt("days"), hh = s.optInt("hh"), mm = s.optInt("mm");
         long last = s.optLong("last", 0);
-        if (days == 0) { int d = s.optInt("date"); if (d < 20200101) return false; long m = onDate(d, hh, mm); return m <= now && now - m < GRACE && m > last; }
+        if (days == 0) { int d = s.optInt("date"); if (d < 20200101) return 0; long m = onDate(d, hh, mm); return m <= now && now - m < GRACE && m > last ? m : 0; }
         Calendar b = Calendar.getInstance(); b.setTimeInMillis(now);
-        for (int i = 0; i >= -1; i--) { long m = at(b, i, hh, mm); if (m <= now && now - m < GRACE && m > last && dayOn(days, m)) return true; }
-        return false;
+        for (int i = 0; i >= -1; i--) { long m = at(b, i, hh, mm); if (m <= now && now - m < GRACE && m > last && dayOn(days, m)) return m; }
+        return 0;
     }
 
     /** start what is due and set the alarm for the next start time */
@@ -90,7 +90,7 @@ public class Rec extends BroadcastReceiver {
                 JSONObject s = a.getJSONObject(i);
                 if (!s.optBoolean("on", true)) continue;
                 boolean isRun; synchronized (running) { isRun = running.containsKey(s.getInt("id")); }
-                if (!isRun && due(s, now)) launch(c, s.getInt("id"));
+                if (!isRun) { long pl = due(s, now); if (pl > 0) launch(c, s.getInt("id"), pl); }
             }
             a = load(c);
             for (int i = 0; i < a.length(); i++) {
@@ -103,8 +103,11 @@ public class Rec extends BroadcastReceiver {
             PendingIntent pi = PendingIntent.getBroadcast(c, 30, new Intent(c, Rec.class).setAction(TICK), PendingIntent.FLAG_UPDATE_CURRENT);
             am.cancel(pi);
             if (next > 0) {
-                if (Build.VERSION.SDK_INT >= 23) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi);
-                else am.set(AlarmManager.RTC_WAKEUP, next, pi);
+                /* an "alarm clock" alarm is not delayed or merged by Doze or battery saver (a plain exact alarm may wait up to 9 minutes); the phone shows a small alarm icon while one is set */
+                if (Build.VERSION.SDK_INT >= 21) {
+                    PendingIntent show = PendingIntent.getActivity(c, 31, new Intent(c, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT);
+                    am.setAlarmClock(new AlarmManager.AlarmClockInfo(next, show), pi);
+                } else am.set(AlarmManager.RTC_WAKEUP, next, pi);
             }
         } catch (Throwable e) { /* ignore */ }
     }
@@ -129,7 +132,8 @@ public class Rec extends BroadcastReceiver {
                     .put("days", s.optInt("days")).put("time", String.format(Locale.US, "%02d:%02d", s.optInt("hh"), s.optInt("mm")))
                     .put("dur", s.optInt("dur")).put("interval", s.optInt("interval")).put("date", s.optInt("date"))
                     .put("running", st != null).put("elapsed", st == null ? 0 : (now - st) / 1000).put("next", nx > 0 ? fmt("yyyy-MM-dd HH:mm", nx) : "")
-                    .put("name", s.optString("name")).put("err", er == null ? "" : er));
+                    .put("name", s.optString("name")).put("err", er == null ? "" : er)
+                    .put("ran_at", s.optLong("ran_at", 0) > 0 ? fmt("yyyy-MM-dd HH:mm:ss", s.optLong("ran_at")) : "").put("ran_delay", s.optLong("ran_delay", -1)).put("ran_msg", s.optString("ran_msg")));
         }
         o.put("items", items);
         JSONArray files = new JSONArray();
@@ -206,7 +210,7 @@ public class Rec extends BroadcastReceiver {
         int t = s.optInt("type");
         if (t != 2 && t != 4 && !has(c, t == 0 ? Manifest.permission.RECORD_AUDIO : Manifest.permission.CAMERA)) return Api.err(501, t == 0 ? "لم تُمنح صلاحية الميكروفون. افتح تطبيق الهاتف واضغط «منح الصلاحيات»." : "لم تُمنح صلاحية الكاميرا. افتح تطبيق الهاتف واضغط «منح الصلاحيات».");
         if ((t == 2 || t == 4) && !Scr.granted()) return Api.err(501, "تصوير الشاشة يحتاج إذناً: افتح تطبيق الهاتف واضغط «السماح بعرض الشاشة».");
-        return launch(c, id) ? Api.json(200, "{\"ok\":true}") : Api.err(500, "تعذّر بدء التسجيل.");
+        return launch(c, id, 0) ? Api.json(200, "{\"ok\":true}") : Api.err(500, "تعذّر بدء التسجيل.");
     }
 
     /** scr: 0 any state, 1 only while the screen is off or locked, 2 only while the screen is on and unlocked */
@@ -273,7 +277,7 @@ public class Rec extends BroadcastReceiver {
     /* ---------- the recording itself ---------- */
     private static boolean has(Context c, String perm) { return Build.VERSION.SDK_INT < 23 || c.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED; }
 
-    private static boolean launch(final Context c0, final int id) {
+    private static boolean launch(final Context c0, final int id, final long planned) {
         final Context c = c0.getApplicationContext();
         JSONObject sc = null;
         JSONArray a = load(c);
@@ -286,6 +290,7 @@ public class Rec extends BroadcastReceiver {
         final PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "phonesuite:sched");
         wl.acquire(dur * 1000L + 60000L);
         new Thread(new Runnable() { public void run() {
+            final long began = System.currentTimeMillis();
             try {
                 markRun(c, id, s.optInt("days") == 0);
                 String stamp = fmt("yyyyMMdd_HHmmss", System.currentTimeMillis());
@@ -295,6 +300,8 @@ public class Rec extends BroadcastReceiver {
                 else photos(c, id, t, s.optInt("src"), dur, s.optInt("interval", 10), s.optInt("scr"), new File(dir(), "s" + id + "_" + (t == 1 ? "camera" : "screen") + "_" + stamp));
             } catch (Throwable e) { setErr(id, e.getMessage() == null ? e.toString() : e.getMessage()); }
             finally {
+                String res; synchronized (running) { res = errs.get(id); }
+                markResult(c, id, began, planned, res);
                 synchronized (running) { running.remove(id); stops.remove(id); }
                 try { if (wl.isHeld()) wl.release(); } catch (Throwable e) { /* ignore */ }
                 check(c);
@@ -305,6 +312,17 @@ public class Rec extends BroadcastReceiver {
 
     private static void setErr(int id, String m) { synchronized (running) { errs.put(id, m); } }
     private static boolean stopped(int id) { synchronized (running) { return stops.contains(id); } }
+
+    /** what happened in the last run, shown on the schedule's card: when it really started, how late, and any problem */
+    private static synchronized void markResult(Context c, int id, long began, long planned, String msg) {
+        try {
+            JSONArray a = load(c);
+            for (int i = 0; i < a.length(); i++) { JSONObject s = a.getJSONObject(i); if (s.getInt("id") == id) {
+                s.put("ran_at", began).put("ran_delay", planned > 0 ? Math.max(0, (began - planned) / 1000) : -1).put("ran_msg", msg == null ? "" : msg);
+            } }
+            store(c, a);
+        } catch (Exception e) { /* ignore */ }
+    }
 
     private static synchronized void markRun(Context c, int id, boolean once) {
         try {
