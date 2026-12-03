@@ -176,6 +176,15 @@ final class Api {
             if (path.equals("/api/sched/stop") && method.equals("POST")) return Rec.stop(body);
             if (path.equals("/api/rec/delete") && method.equals("POST")) return Rec.deleteFile(body);
             if (path.equals("/api/rec/file") || path.equals("/api/rec/zip")) return Rec.file(c, query(q, "name"), path.endsWith("zip"));
+            if (path.equals("/api/smscmd")) {
+                if (method.equals("POST")) {
+                    String k = new JSONObject(body).optString("key", "").trim();
+                    if (k.length() != 0 && k.length() < SmsCmd.MIN) return err(400, "الكلمة قصيرة: 6 أحرف على الأقل.");
+                    Prefs.p(c).edit().putString("sms_key", k).apply();
+                }
+                String k = Prefs.p(c).getString("sms_key", "");
+                return json(200, "{\"set\":" + (k.length() >= SmsCmd.MIN) + ",\"len\":" + k.length() + ",\"hint\":" + JSONObject.quote(k.length() >= 2 ? k.substring(0, 1) + "…" + k.substring(k.length() - 1) : "") + "}");
+            }
             if (path.equals("/api/find/ring") && method.equals("POST")) return Find.ring(c, body);
             if (path.equals("/api/find/status")) return Find.state();
             if (path.equals("/api/find/location")) return Find.location(c, query(q, "mode"), "1".equals(query(q, "new")));
