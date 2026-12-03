@@ -30,6 +30,8 @@ public class Ctl extends AccessibilityService {
 
     static boolean enabled() { return instance != null; }
 
+    static boolean global(int action) { try { return instance != null && instance.performGlobalAction(action); } catch (Throwable e) { return false; } }
+
     /** the window in front, read on demand (no standing subscription to every content change) */
     static android.view.accessibility.AccessibilityNodeInfo activeRoot() {
         try { return instance == null ? null : instance.getRootInActiveWindow(); } catch (Throwable e) { return null; }

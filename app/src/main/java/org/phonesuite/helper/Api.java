@@ -57,7 +57,7 @@ final class Api {
     private static final Pattern MEDIA = Pattern.compile("^/api/(photos|videos|music|documents)/(\\d+)/(thumb|file|stream)$");
     private static final Pattern RECP = Pattern.compile("^/api/recover/(\\d+)/(thumb|file)$");
     private static final Pattern SMSP = Pattern.compile("^/api/sms/(\\d+)(?:/(read))?$");
-    private static final Pattern APPP = Pattern.compile("^/api/apps/([^/]+)/(uninstall|clear-cache)$");
+    private static final Pattern APPP = Pattern.compile("^/api/apps/([^/]+)/(uninstall|clear-cache|stop)$");
     private static final Pattern NOTP = Pattern.compile("^/api/notifications/(\\d+)/dismiss$");
     private static int fails = 0;
     private static long lockUntil = 0;
@@ -133,7 +133,7 @@ final class Api {
             Matcher ap = APPP.matcher(path);
             if (ap.matches() && method.equals("POST")) {
                 String pkg = URLDecoder.decode(ap.group(1), "UTF-8");
-                return ap.group(2).equals("uninstall") ? Apps.uninstall(c, pkg) : err(501, "مسح الكاش غير مدعوم بعد.");
+                return ap.group(2).equals("uninstall") ? Apps.uninstall(c, pkg) : ap.group(2).equals("stop") ? Apps.stop(c, pkg) : err(501, "مسح الكاش غير مدعوم بعد.");
             }
             if (path.equals("/api/notifications")) return NotifService.list(c);
             if (path.equals("/api/notifications/clear") && method.equals("POST")) return NotifService.clear();

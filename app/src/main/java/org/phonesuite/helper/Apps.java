@@ -52,4 +52,51 @@ final class Apps {
         c.startActivity(i);
         return Api.json(200, "{\"requested\":true}");
     }
+
+    private static final String[] STOP_WORDS = {"فرض الإيقاف", "إيقاف إجباري", "إيقاف", "Force stop", "FORCE STOP", "Forcer l'arrêt", "FORCER L'ARRÊT", "Forcer l’arrêt", "Arrêter"};
+    private static final String[] OK_WORDS = {"موافق", "حسنا", "حسناً", "OK", "Ok", "Force stop", "Forcer l'arrêt", "Forcer l’arrêt", "FORCER L'ARRÊT", "فرض الإيقاف", "إيقاف"};
+    private static volatile boolean stopping;
+
+    private static boolean tap(android.view.accessibility.AccessibilityNodeInfo root, String[] words, boolean confirm) {
+        for (String w : words) {
+            java.util.List<android.view.accessibility.AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByText(w);
+            if (l == null) continue;
+            for (android.view.accessibility.AccessibilityNodeInfo n : l) {
+                android.view.accessibility.AccessibilityNodeInfo t = n;
+                for (int up = 0; t != null && up < 4 && !t.isClickable(); up++) t = t.getParent();
+                if (t != null && t.isClickable() && t.isEnabled() && t.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** stops an app: first the quiet way, then through the app's own settings page, pressing "Force stop" and its confirmation (needs the touch-control service) */
+    static Api.Res stop(final Context c, final String pkg) {
+        if (pkg.equals(c.getPackageName())) return Api.err(400, "هذا هو تطبيق الاتصال نفسه؛ إيقافه يقطع الاتصال.");
+        try { c.getPackageManager().getPackageInfo(pkg, 0); } catch (Throwable e) { return Api.err(404, "التطبيق غير موجود."); }
+        try { ((android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE)).killBackgroundProcesses(pkg); } catch (Throwable e) { /* ignore */ }
+        if (!Ctl.enabled()) return Api.json(200, "{\"mode\":\"background\"}");
+        if (stopping) return Api.err(409, "عملية إيقاف أخرى جارية.");
+        stopping = true;
+        new Thread(new Runnable() { public void run() {
+            try {
+                Wake.keep(c);
+                Intent i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(i);
+                long end = System.currentTimeMillis() + 15000; boolean clicked = false, confirmed = false;
+                while (System.currentTimeMillis() < end) {
+                    Thread.sleep(600);
+                    android.view.accessibility.AccessibilityNodeInfo r = Ctl.activeRoot();
+                    if (r == null) continue;
+                    if (!clicked) { clicked = tap(r, STOP_WORDS, false); continue; }
+                    if (tap(r, OK_WORDS, true)) { confirmed = true; break; }
+                }
+                Thread.sleep(500);
+                Ctl.global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME);
+            } catch (Throwable e) { /* ignore */ }
+            finally { stopping = false; }
+        }}, "app-stop").start();
+        return Api.json(200, "{\"mode\":\"force\"}");
+    }
 }
