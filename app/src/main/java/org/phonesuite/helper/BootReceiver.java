@@ -17,6 +17,7 @@ public class BootReceiver extends BroadcastReceiver {
 
     @Override public void onReceive(Context c, Intent in) {
         String act = in == null ? "" : String.valueOf(in.getAction());
+        if (!act.equals(WATCHDOG)) Rec.log(c, "إشارة النظام: " + act.substring(act.lastIndexOf('.') + 1));
         Rec.check(c);
         if (act.equals(Intent.ACTION_BOOT_COMPLETED) || act.contains("QUICKBOOT") || act.equals(Intent.ACTION_MY_PACKAGE_REPLACED))
             Prefs.p(c).edit().putLong("boot_at", System.currentTimeMillis()).putString("boot_act", act).apply();

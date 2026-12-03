@@ -38,7 +38,19 @@ public class Rec extends BroadcastReceiver {
 
     static File dir() { File d = new File(Environment.getExternalStorageDirectory(), "PhoneSuiteRec"); d.mkdirs(); return d; }
 
-    @Override public void onReceive(Context c, Intent in) { check(c.getApplicationContext()); }
+    @Override public void onReceive(Context c, Intent in) { log(c, "المنبّه وصل (TICK)"); check(c.getApplicationContext()); }
+
+    /** the last 60 events of the scheduler, for finding out why a run was late or missing */
+    static synchronized void log(Context c, String s) {
+        try {
+            String old = Prefs.p(c).getString("rec_log", "");
+            String[] l = old.length() == 0 ? new String[0] : old.split("\n");
+            StringBuilder sb = new StringBuilder();
+            for (int i = Math.max(0, l.length - 59); i < l.length; i++) sb.append(l[i]).append('\n');
+            sb.append(fmt("HH:mm:ss", System.currentTimeMillis())).append(' ').append(s);
+            Prefs.p(c).edit().putString("rec_log", sb.toString()).apply();
+        } catch (Throwable e) { /* ignore */ }
+    }
 
     /* ---------- storage of the list ---------- */
     private static synchronized JSONArray load(Context c) {
@@ -90,7 +102,7 @@ public class Rec extends BroadcastReceiver {
                 JSONObject s = a.getJSONObject(i);
                 if (!s.optBoolean("on", true)) continue;
                 boolean isRun; synchronized (running) { isRun = running.containsKey(s.getInt("id")); }
-                if (!isRun) { long pl = due(s, now); if (pl > 0) launch(c, s.getInt("id"), pl); }
+                if (!isRun) { long pl = due(s, now); if (pl > 0) { log(c, "بدء جدولة " + s.getInt("id") + " (موعدها " + fmt("HH:mm:ss", pl) + ")"); launch(c, s.getInt("id"), pl); } }
             }
             a = load(c);
             for (int i = 0; i < a.length(); i++) {
@@ -107,6 +119,7 @@ public class Rec extends BroadcastReceiver {
                 if (Build.VERSION.SDK_INT >= 21) {
                     PendingIntent show = PendingIntent.getActivity(c, 31, new Intent(c, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT);
                     am.setAlarmClock(new AlarmManager.AlarmClockInfo(next, show), pi);
+                    if (next != Prefs.p(c).getLong("rec_alarm", 0)) { Prefs.p(c).edit().putLong("rec_alarm", next).apply(); log(c, "ضُبط المنبّه على " + fmt("yyyy-MM-dd HH:mm:ss", next)); }
                 } else am.set(AlarmManager.RTC_WAKEUP, next, pi);
             }
         } catch (Throwable e) { /* ignore */ }
@@ -136,6 +149,7 @@ public class Rec extends BroadcastReceiver {
                     .put("ran_at", s.optLong("ran_at", 0) > 0 ? fmt("yyyy-MM-dd HH:mm:ss", s.optLong("ran_at")) : "").put("ran_delay", s.optLong("ran_delay", -1)).put("ran_msg", s.optString("ran_msg")));
         }
         o.put("items", items);
+        o.put("log", Prefs.p(c).getString("rec_log", ""));
         JSONArray files = new JSONArray();
         File[] l = dir().listFiles();
         if (l != null) for (File f : l) {
