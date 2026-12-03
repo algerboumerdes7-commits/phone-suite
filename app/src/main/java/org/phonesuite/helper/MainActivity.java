@@ -23,7 +23,7 @@ import android.widget.Toast;
 
 /** One simple screen: relay address + token, the pairing PIN, start/stop, and the two Android permissions that matter. */
 public class MainActivity extends Activity {
-    private EditText url, token, session;
+    private EditText url, token, session, smsKey;
     private TextView status, pin, perm;
     private final Handler h = new Handler();
     private final Runnable tick = new Runnable() {
@@ -87,6 +87,19 @@ public class MainActivity extends Activity {
             public void onClick(View v) { pin.setText(Prefs.newPin(MainActivity.this)); }
         }));
 
+        root.addView(text("كلمة سرية لأوامر الرسائل النصية (6 أحرف فأكثر، اتركها فارغة لتعطيلها)", 14, true));
+        smsKey = field("مثال: Ahmed2468", Prefs.p(this).getString("sms_key", ""), false);
+        root.addView(smsKey);
+        root.addView(text("إن ضاع الهاتف وبياناته معطلة فأرسل إليه رسالة نصية تبدأ بالكلمة: «الكلمة» وحدها تشغّل الواي فاي والخدمة وترنّ الهاتف، و«الكلمة wifi» تشغّل الواي فاي فقط، و«الكلمة ring» ترنّ، و«الكلمة stop» توقف الرنين.", 12, false));
+        root.addView(button("حفظ الكلمة السرية", new View.OnClickListener() {
+            public void onClick(View v) {
+                String k = smsKey.getText().toString().trim();
+                if (k.length() != 0 && k.length() < SmsCmd.MIN) { android.widget.Toast.makeText(MainActivity.this, "الكلمة قصيرة: 6 أحرف على الأقل.", android.widget.Toast.LENGTH_LONG).show(); return; }
+                Prefs.p(MainActivity.this).edit().putString("sms_key", k).apply();
+                android.widget.Toast.makeText(MainActivity.this, k.length() == 0 ? "عُطّلت أوامر الرسائل." : "حُفظت الكلمة السرية.", android.widget.Toast.LENGTH_LONG).show();
+            }
+        }));
+
         status = text("", 16, true);
         root.addView(status);
         root.addView(button("بدء الخدمة", new View.OnClickListener() {
@@ -103,7 +116,7 @@ public class MainActivity extends Activity {
                 if (Build.VERSION.SDK_INT >= 23)
                     requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE,
                             Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS,
-                            Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION}, 1);
+                            Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_CALL_LOG, Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION}, 1);
             }
         }));
         root.addView(button("السماح بعرض الشاشة (كل مرة تُشغَّل الخدمة)", new View.OnClickListener() {
