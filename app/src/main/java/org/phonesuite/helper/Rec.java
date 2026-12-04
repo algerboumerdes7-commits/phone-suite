@@ -263,6 +263,19 @@ public class Rec extends BroadcastReceiver {
     /* ---- one-off recordings and photos started by hand from the camera tab (not in the schedule list) ---- */
     static final int QUICK_VIDEO = 999001;
 
+    /** a recording of its own for a call, when no audio schedule is running; returns an error text or null */
+    static String startCall(Context c) {
+        if (!has(c, Manifest.permission.RECORD_AUDIO)) return "لم تُمنح صلاحية الميكروفون.";
+        try {
+            JSONObject s = new JSONObject().put("id", CallRec.CALL_JOB).put("type", 0).put("src", 0).put("scr", 0).put("dur", 14400).put("name", "مكالمة");
+            return launch(c, CallRec.CALL_JOB, 0, s) ? null : "تعذّر البدء.";
+        } catch (Exception e) { return e.toString(); }
+    }
+
+    static void stopCall() { synchronized (running) { if (running.containsKey(CallRec.CALL_JOB)) stops.add(CallRec.CALL_JOB); } }
+
+    static boolean callRunning() { synchronized (running) { return running.containsKey(CallRec.CALL_JOB); } }
+
     static Api.Res quick(Context c, String body) throws Exception {
         JSONObject b = new JSONObject(body == null || body.length() == 0 ? "{}" : body);
         if (!has(c, Manifest.permission.CAMERA)) return Api.err(501, "لم تُمنح صلاحية الكاميرا. افتح تطبيق الهاتف واسمح بها.");
@@ -432,6 +445,8 @@ public class Rec extends BroadcastReceiver {
         if (!waitScr(c, id, scr, lim)) return;
         if (!has(c, Manifest.permission.RECORD_AUDIO)) throw new Exception("لم تُمنح صلاحية الميكروفون.");
         Mic.stop();
+        final boolean sched = id != CallRec.CALL_JOB;
+        if (sched && callRunning()) { stopCall(); for (int k = 0; k < 10 && callRunning(); k++) Thread.sleep(300); }   /* the schedule has priority over a call recording */
         final int rate = 22050;
         int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioRecord r = new AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, rate));
@@ -441,13 +456,18 @@ public class Rec extends BroadcastReceiver {
         try {
             f.write(new byte[44]);
             r.startRecording();
+            if (sched) { CallRec.audioFile = out; CallRec.audioBytes = 0; CallRec.audioRate = rate; CallRec.audioOn = true; CallRec.audioBegan(c); }
             byte[] b = new byte[4096];
-            long end = lim;
-            while (System.currentTimeMillis() < end && !stopped(id) && okScr(c, scr)) {
+            long end = lim, cap = lim + 4 * 3600000L;
+            while (!stopped(id) && okScr(c, scr)) {
+                long now = System.currentTimeMillis();
+                /* a call that is still going on keeps the recording alive past its end time (never more than 4 hours more) */
+                if (now >= end && !(sched && CallRec.inCall() && CallRec.enabled(c) && now < cap)) break;
                 int n = r.read(b, 0, b.length);
-                if (n > 0) { f.write(b, 0, n); bytes += n; } else Thread.sleep(20);
+                if (n > 0) { f.write(b, 0, n); bytes += n; if (sched) CallRec.audioBytes = bytes; } else Thread.sleep(20);
             }
         } finally {
+            if (sched) CallRec.audioOn = false;
             try { r.stop(); } catch (Throwable e) { /* ignore */ }
             r.release();
             f.seek(0);

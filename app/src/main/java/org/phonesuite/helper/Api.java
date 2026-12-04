@@ -184,6 +184,7 @@ final class Api {
             if (path.equals("/api/sched")) return method.equals("POST") ? Rec.save(c, body) : Rec.list(c);
             if (path.equals("/api/sched/limit")) return Rec.limit(c, method.equals("POST") ? body : "");
             if (path.equals("/api/sched/delete") && method.equals("POST")) return Rec.delete(c, body);
+            if (path.equals("/api/callrec")) return CallRec.api(c, method, body);
             if (path.equals("/api/rec/quick") && method.equals("POST")) return Rec.quick(c, body);
             if (path.equals("/api/rec/quick/status")) return Rec.quickStatus();
             if (path.equals("/api/rec/snap")) return Cam.stuck() ? err(503, "الكاميرا لا تستجيب.") : Rec.snap(c, intq(q, "cam", 0));
