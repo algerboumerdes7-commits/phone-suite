@@ -75,7 +75,21 @@ final class Cam {
     private static volatile boolean otherCam;
     private static volatile String camApps;   /* packages of the phone's camera apps, found once */
 
-    static boolean otherInFront() { return otherCam; }
+    private static volatile long otherSince;
+
+    /** true only while the phone's camera app really is in front: the flag set by window events is double-checked against the window that is in front now, because a missed event must never leave the camera blocked */
+    static boolean otherInFront() {
+        if (!otherCam) return false;
+        try {
+            Context c = appCtx;
+            if (c != null && !((android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE)).isInteractive()) { otherCam = false; return false; }
+            android.view.accessibility.AccessibilityNodeInfo r = Ctl.activeRoot();
+            if (r != null && r.getPackageName() != null) {
+                if (c != null && !isCameraApp(c, r.getPackageName().toString())) { otherCam = false; return false; }
+            } else if (System.currentTimeMillis() - otherSince > 60000) { otherCam = false; return false; }
+        } catch (Throwable e) { /* keep the flag */ }
+        return otherCam;
+    }
 
     private static volatile String lastCamPkg;
     private static volatile Context appCtx;
@@ -118,6 +132,7 @@ final class Cam {
         if (cam2) lastCamPkg = pkg;
         if (cam2 == otherCam) return;
         otherCam = cam2;
+        if (cam2) otherSince = System.currentTimeMillis();
         if (cam2) new Thread(new Runnable() { public void run() { release(); } }, "cam-yield").start();
     }
 
@@ -151,7 +166,7 @@ final class Cam {
     }
 
     private static void open(int id) throws Exception {
-        if (otherCam) throw new IllegalStateException("الكاميرا مستعملة الآن بتطبيق الكاميرا في الهاتف. تعود تلقائياً عند إغلاقه.");
+        if (otherInFront()) throw new IllegalStateException("الكاميرا مستعملة الآن بتطبيق الكاميرا في الهاتف. تعود تلقائياً عند إغلاقه.");
         if (cam != null && curId == id) return;
         release();
         if (id < 0 || id >= Camera.getNumberOfCameras()) throw new IllegalArgumentException("كاميرا غير موجودة.");
