@@ -10,6 +10,7 @@ import android.hardware.Camera;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -38,16 +39,34 @@ final class Cam {
     }
 
     /** torch on/off and zoom (1 = none, up to what the camera supports) */
-    private static volatile boolean focusFixed;
+    /** continuous | auto (focuses only when asked: tap on the picture) | infinity | macro */
+    private static volatile String focusMode = "continuous";
 
-    /** continuous autofocus keeps the lens motor moving (an audible ticking); a fixed focus keeps it still */
     private static void applyFocus(Camera.Parameters p) {
         List<String> fm = p.getSupportedFocusModes();
         if (fm == null) return;
-        if (focusFixed) {
-            if (fm.contains(Camera.Parameters.FOCUS_MODE_FIXED)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_FIXED);
-            else if (fm.contains(Camera.Parameters.FOCUS_MODE_AUTO)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_AUTO);   /* auto only moves when asked */
-        } else if (fm.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
+        String want = focusMode.equals("auto") ? Camera.Parameters.FOCUS_MODE_AUTO : focusMode.equals("infinity") ? Camera.Parameters.FOCUS_MODE_INFINITY
+                : focusMode.equals("macro") ? Camera.Parameters.FOCUS_MODE_MACRO : Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE;
+        if (fm.contains(want)) p.setFocusMode(want);
+        else if (fm.contains(Camera.Parameters.FOCUS_MODE_AUTO)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_AUTO);
+    }
+
+    /** focuses on a point of the picture as the page shows it (0..1 across, 0..1 down); rotates it back to the sensor's own orientation */
+    private static boolean focusAt(Camera.Parameters p, int id, double u, double v) {
+        if (p.getMaxNumFocusAreas() <= 0) return false;
+        Camera.CameraInfo ci = new Camera.CameraInfo(); Camera.getCameraInfo(id, ci);
+        double x, y;
+        switch (ci.orientation) {
+            case 90: x = v; y = 1 - u; break;
+            case 180: x = 1 - u; y = 1 - v; break;
+            case 270: x = 1 - v; y = u; break;
+            default: x = u; y = v;
+        }
+        int cx = (int) Math.round(x * 2000 - 1000), cy = (int) Math.round(y * 2000 - 1000), r = 150;
+        android.graphics.Rect rc = new android.graphics.Rect(Math.max(-1000, cx - r), Math.max(-1000, cy - r), Math.min(1000, cx + r), Math.min(1000, cy + r));
+        List<Camera.Area> l = new ArrayList<Camera.Area>(); l.add(new Camera.Area(rc, 1000));
+        p.setFocusAreas(l);
+        return true;
     }
 
     static synchronized Api.Res set(int id, String body) {
@@ -61,7 +80,14 @@ final class Cam {
                 torchOn = o.optBoolean("torch");
                 p.setFlashMode(torchOn ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
             }
-            if (o.has("focus")) { focusFixed = "fixed".equals(o.optString("focus")); applyFocus(p); }
+            if (o.has("focus")) { focusMode = o.optString("focus", "continuous"); applyFocus(p); }
+            boolean tapFocus = false;
+            if (o.has("focusAt")) {
+                JSONObject f = o.getJSONObject("focusAt");
+                if (!focusAt(p, id, f.optDouble("u", .5), f.optDouble("v", .5))) return Api.err(501, "هذه الكاميرا لا تدعم التركيز على نقطة.");
+                if (focusMode.equals("continuous")) { focusMode = "auto"; applyFocus(p); }
+                tapFocus = true;
+            }
             if (o.has("zoom")) {
                 if (!p.isZoomSupported()) return Api.err(501, "هذه الكاميرا لا تدعم التكبير.");
                 List<Integer> r = p.getZoomRatios();
@@ -71,6 +97,7 @@ final class Cam {
                 p.setZoom(k);
             }
             cam.setParameters(p);
+            if (tapFocus) { try { cam.autoFocus(new Camera.AutoFocusCallback() { public void onAutoFocus(boolean ok, Camera c) { } }); } catch (Throwable e) { /* ignore */ } }
             lastUse = System.currentTimeMillis();
             startIdleWatch();
             return Api.json(200, "{\"ok\":true}");
@@ -89,7 +116,6 @@ final class Cam {
     private static volatile String camApps;   /* packages of the phone's camera apps, found once */
 
     private static volatile long otherSince;
-    private static volatile boolean shutterOn;   /* true if the phone still plays the shutter sound for a still capture */
 
     /** true only while the phone's camera app really is in front: the flag set by window events is double-checked against the window that is in front now, because a missed event must never leave the camera blocked */
     static boolean otherInFront() {
@@ -192,18 +218,10 @@ final class Cam {
                 new Thread(new Runnable() { public void run() { release(); } }, "cam-yield").start();
             }
         });
-        /* the clock-like ticking while the page shows live video is the shutter sound of each still capture */
-        shutterOn = true;
-        try { shutterOn = !cam.enableShutterSound(false); } catch (Throwable e) { /* keep: sound may be forced by the phone */ }
         tex = new SurfaceTexture(10);   /* kept in a field: if it is garbage collected the preview stops and the picture never arrives */
         cam.setPreviewTexture(tex);
         Camera.Parameters p = cam.getParameters();
         applyFocus(p);
-        try {   /* the biggest preview up to 1280 wide, so the frames are sharp enough for the page */
-            Camera.Size pb = null;
-            for (Camera.Size s : p.getSupportedPreviewSizes()) if (s.width <= 1280 && (pb == null || s.width * s.height > pb.width * pb.height)) pb = s;
-            if (pb != null) p.setPreviewSize(pb.width, pb.height);
-        } catch (Throwable e) { /* keep the default */ }
         p.setJpegQuality(85);
         cam.setParameters(p);
         cam.startPreview();
@@ -227,7 +245,7 @@ final class Cam {
     private static Api.Res shot0(int id, int width, int quality) {
         try {
             open(id);
-            if (torchOn || width < 3000) return previewShot(id, width, quality);   /* live view and ordinary shots use preview frames: no shutter sound, no focus hunting for each picture; only the full-quality phone photo is a real capture */   /* a still capture makes the torch blink, a preview frame does not */
+            if (torchOn) return previewShot(id, width, quality);   /* a still capture makes the torch blink, a preview frame does not */   /* a still capture makes the torch blink, a preview frame does not */
             Camera.Parameters p = cam.getParameters();
             Camera.Size best = null;
             for (Camera.Size s : p.getSupportedPictureSizes()) {
