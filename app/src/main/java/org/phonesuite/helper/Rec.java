@@ -260,6 +260,38 @@ public class Rec extends BroadcastReceiver {
         return Api.json(200, "{\"ok\":true}");
     }
 
+    /* ---- one-off recordings and photos started by hand from the camera tab (not in the schedule list) ---- */
+    static final int QUICK_VIDEO = 999001;
+
+    static Api.Res quick(Context c, String body) throws Exception {
+        JSONObject b = new JSONObject(body == null || body.length() == 0 ? "{}" : body);
+        if (!has(c, Manifest.permission.CAMERA)) return Api.err(501, "لم تُمنح صلاحية الكاميرا. افتح تطبيق الهاتف واسمح بها.");
+        if (Cam.otherInFront()) return Api.err(409, "تطبيق الكاميرا في الهاتف مفتوح الآن.");
+        synchronized (running) { if (running.containsKey(QUICK_VIDEO)) return Api.err(400, "التسجيل يعمل الآن."); }
+        JSONObject s = new JSONObject().put("id", QUICK_VIDEO).put("type", 3).put("src", b.optInt("src", 0)).put("scr", 0).put("dur", 14400).put("name", "تسجيل يدوي");
+        return launch(c, QUICK_VIDEO, 0, s) ? Api.json(200, "{\"ok\":true}") : Api.err(500, "تعذّر بدء التسجيل.");
+    }
+
+    static Api.Res quickStatus() throws Exception {
+        boolean on; String err; long st = 0;
+        synchronized (running) { on = running.containsKey(QUICK_VIDEO); err = errs.get(QUICK_VIDEO); Long t = running.get(QUICK_VIDEO); if (t != null) st = t; }
+        File best = null; File[] l = dir().listFiles();
+        if (l != null) for (File f : l) if (f.getName().startsWith("s" + QUICK_VIDEO + "_video_") && (best == null || f.lastModified() > best.lastModified())) best = f;
+        return Api.json(200, new JSONObject().put("running", on).put("sec", on ? (System.currentTimeMillis() - st) / 1000 : 0).put("error", err == null ? "" : err).put("file", best == null ? "" : best.getName()).toString());
+    }
+
+    /** a full-quality photo from the phone's camera, kept on the phone and also returned to the page */
+    static Api.Res snap(Context c, int cam) {
+        Api.Res r = Cam.shot(cam, 4000, 92);
+        if (r.status == 200 && r.body != null) {
+            try {
+                java.io.FileOutputStream o = new java.io.FileOutputStream(new File(dir(), "s999002_photo_" + fmt("yyyyMMdd_HHmmss", System.currentTimeMillis()) + ".jpg"));
+                o.write(r.body); o.close();
+            } catch (Throwable e) { /* the photo still reaches the page */ }
+        }
+        return r;
+    }
+
     static Api.Res run(Context c, String body) throws Exception {
         int id = new JSONObject(body).optInt("id", 0);
         JSONArray a = load(c);
@@ -337,11 +369,13 @@ public class Rec extends BroadcastReceiver {
     /* ---------- the recording itself ---------- */
     private static boolean has(Context c, String perm) { return Build.VERSION.SDK_INT < 23 || c.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED; }
 
-    private static boolean launch(final Context c0, final int id, final long planned) {
+    private static boolean launch(Context c0, int id, long planned) { return launch(c0, id, planned, null); }
+
+    private static boolean launch(final Context c0, final int id, final long planned, final JSONObject given) {
         final Context c = c0.getApplicationContext();
-        JSONObject sc = null;
+        JSONObject sc = given;
         JSONArray a = load(c);
-        try { for (int i = 0; i < a.length(); i++) if (a.getJSONObject(i).getInt("id") == id) sc = a.getJSONObject(i); } catch (Exception e) { return false; }
+        if (sc == null) try { for (int i = 0; i < a.length(); i++) if (a.getJSONObject(i).getInt("id") == id) sc = a.getJSONObject(i); } catch (Exception e) { return false; }
         if (sc == null) return false;
         synchronized (running) { if (running.containsKey(id)) return false; running.put(id, System.currentTimeMillis()); stops.remove(id); errs.remove(id); }
         final JSONObject s = sc;
