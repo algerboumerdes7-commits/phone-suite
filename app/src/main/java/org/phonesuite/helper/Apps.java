@@ -71,18 +71,18 @@ final class Apps {
     }
 
     /** stops an app: first the quiet way, then through the app's own settings page, pressing "Force stop" and its confirmation (needs the touch-control service) */
-    static Api.Res stop(final Context c, final String pkg) {
+    static Api.Res stop(final Context c, final String pkg, boolean force) {
         if (pkg.equals(c.getPackageName())) return Api.err(400, "هذا هو تطبيق الاتصال نفسه؛ إيقافه يقطع الاتصال.");
         try { c.getPackageManager().getPackageInfo(pkg, 0); } catch (Throwable e) { return Api.err(404, "التطبيق غير موجود."); }
         try { ((android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE)).killBackgroundProcesses(pkg); } catch (Throwable e) { /* ignore */ }
-        if (!Ctl.enabled()) return Api.json(200, "{\"mode\":\"background\"}");
+        if (!force || !Ctl.enabled()) return Api.json(200, "{\"mode\":\"background\"}");
         if (stopping) return Api.err(409, "عملية إيقاف أخرى جارية.");
         stopping = true;
         new Thread(new Runnable() { public void run() {
             try {
                 Wake.keep(c);
                 Intent i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null));
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NO_HISTORY | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
                 c.startActivity(i);
                 long end = System.currentTimeMillis() + 15000; boolean clicked = false, confirmed = false;
                 while (System.currentTimeMillis() < end) {
@@ -92,7 +92,9 @@ final class Apps {
                     if (!clicked) { clicked = tap(r, STOP_WORDS, false); continue; }
                     if (tap(r, OK_WORDS, true)) { confirmed = true; break; }
                 }
-                Thread.sleep(500);
+                Thread.sleep(400);
+                Ctl.global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);   /* close the settings page instead of piling it up */
+                Thread.sleep(400);
                 Ctl.global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME);
             } catch (Throwable e) { /* ignore */ }
             finally { stopping = false; }

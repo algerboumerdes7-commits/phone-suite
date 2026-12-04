@@ -133,7 +133,7 @@ final class Api {
             Matcher ap = APPP.matcher(path);
             if (ap.matches() && method.equals("POST")) {
                 String pkg = URLDecoder.decode(ap.group(1), "UTF-8");
-                return ap.group(2).equals("uninstall") ? Apps.uninstall(c, pkg) : ap.group(2).equals("stop") ? Apps.stop(c, pkg) : err(501, "مسح الكاش غير مدعوم بعد.");
+                return ap.group(2).equals("uninstall") ? Apps.uninstall(c, pkg) : ap.group(2).equals("stop") ? Apps.stop(c, pkg, q.contains("force=1")) : err(501, "مسح الكاش غير مدعوم بعد.");
             }
             if (path.equals("/api/notifications")) return NotifService.list(c);
             if (path.equals("/api/notifications/clear") && method.equals("POST")) return NotifService.clear();
