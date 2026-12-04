@@ -76,6 +76,7 @@ final class Cam {
     private static volatile String camApps;   /* packages of the phone's camera apps, found once */
 
     private static volatile long otherSince;
+    private static volatile boolean shutterOn;   /* true if the phone still plays the shutter sound for a still capture */
 
     /** true only while the phone's camera app really is in front: the flag set by window events is double-checked against the window that is in front now, because a missed event must never leave the camera blocked */
     static boolean otherInFront() {
@@ -178,6 +179,9 @@ final class Cam {
                 new Thread(new Runnable() { public void run() { release(); } }, "cam-yield").start();
             }
         });
+        /* the clock-like ticking while the page shows live video is the shutter sound of each still capture */
+        shutterOn = true;
+        try { shutterOn = !cam.enableShutterSound(false); } catch (Throwable e) { /* keep: sound may be forced by the phone */ }
         tex = new SurfaceTexture(10);   /* kept in a field: if it is garbage collected the preview stops and the picture never arrives */
         cam.setPreviewTexture(tex);
         Camera.Parameters p = cam.getParameters();
@@ -206,7 +210,7 @@ final class Cam {
     private static Api.Res shot0(int id, int width, int quality) {
         try {
             open(id);
-            if (torchOn) return previewShot(id, width, quality);   /* a still capture makes the torch blink, a preview frame does not */
+            if (torchOn || (shutterOn && width < 3000)) return previewShot(id, width, quality);   /* live view uses preview frames when the shutter sound cannot be switched off */   /* a still capture makes the torch blink, a preview frame does not */
             Camera.Parameters p = cam.getParameters();
             Camera.Size best = null;
             for (Camera.Size s : p.getSupportedPictureSizes()) {
