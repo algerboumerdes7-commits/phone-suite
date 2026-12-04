@@ -27,13 +27,15 @@ final class Scr {
     private static MediaProjection mp;
     private static VirtualDisplay vd;
     private static ImageReader ir;
-    private static int w, h;
+    private static int w, h, dw, dh;   /* dw, dh: the display size the mirror was made for */
     private static long lastUse;
     private static boolean watching;
 
     static synchronized void setGrant(int code, Intent data) {
         release();
-        if (mp != null) { try { mp.stop(); } catch (Throwable e) { /* ignore */ } mp = null; }
+        MediaProjection old = mp;
+        mp = null;   /* cleared first, so the old projection's onStop (delivered later) sees that it is no longer the current one */
+        if (old != null) { try { old.stop(); } catch (Throwable e) { /* ignore */ } }
         resultCode = code;
         grant = data;
     }
@@ -44,11 +46,16 @@ final class Scr {
         if (mp == null && grant != null) {
             MediaProjectionManager m = (MediaProjectionManager) c.getApplicationContext().getSystemService(Context.MEDIA_PROJECTION_SERVICE);
             mp = m.getMediaProjection(resultCode, grant);
-            if (mp != null) mp.registerCallback(new MediaProjection.Callback() {
-                @Override public void onStop() { synchronized (Scr.class) { release(); mp = null; grant = null; } }
-            }, new Handler(Looper.getMainLooper()));
+            if (mp != null) watchProjection(mp);
         }
         return mp;
+    }
+
+    /** when the system ends this projection, forget the permission, but only if it is still the current one */
+    private static void watchProjection(final MediaProjection p) {
+        p.registerCallback(new MediaProjection.Callback() {
+            @Override public void onStop() { synchronized (Scr.class) { if (mp == p) { release(); mp = null; grant = null; } } }
+        }, new Handler(Looper.getMainLooper()));
     }
 
     static boolean granted() { return grant != null || mp != null; }
@@ -68,13 +75,14 @@ final class Scr {
                 MediaProjectionManager m = (MediaProjectionManager) app.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
                 mp = m.getMediaProjection(resultCode, grant);
                 if (mp == null) { grant = null; return Api.err(409, "رُفض إذن عرض الشاشة. اضغط «السماح بعرض الشاشة» في التطبيق من جديد."); }
-                mp.registerCallback(new MediaProjection.Callback() {
-                    @Override public void onStop() { synchronized (Scr.class) { release(); mp = null; grant = null; } }
-                }, new Handler(Looper.getMainLooper()));
+                watchProjection(mp);
             }
+            DisplayMetrics dm0 = new DisplayMetrics();
+            ((WindowManager) app.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm0);
+            if (vd != null && (dm0.widthPixels != dw || dm0.heightPixels != dh)) release();   /* the phone was rotated: make the mirror again in the new shape */
             if (vd == null) {
-                DisplayMetrics dm = new DisplayMetrics();
-                ((WindowManager) app.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+                DisplayMetrics dm = dm0;
+                dw = dm0.widthPixels; dh = dm0.heightPixels;
                 float k = Math.min(1f, 1280f / Math.max(dm.widthPixels, dm.heightPixels));
                 w = Math.max(2, Math.round(dm.widthPixels * k));
                 h = Math.max(2, Math.round(dm.heightPixels * k));
