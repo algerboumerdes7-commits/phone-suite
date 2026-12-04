@@ -41,8 +41,11 @@ public class CallRec extends BroadcastReceiver {
 
     @Override public void onReceive(Context c, Intent i) {
         try {
-            if (!enabled(c)) return;
             String a = i.getAction();
+            if (!enabled(c)) {   /* switched off: ignore new calls, but still close one that was in progress */
+                if (inCall && TelephonyManager.ACTION_PHONE_STATE_CHANGED.equals(a) && TelephonyManager.EXTRA_STATE_IDLE.equals(i.getStringExtra(TelephonyManager.EXTRA_STATE))) end(c.getApplicationContext());
+                return;
+            }
             if (Intent.ACTION_NEW_OUTGOING_CALL.equals(a)) { outgoing = true; String n = i.getStringExtra(Intent.EXTRA_PHONE_NUMBER); number = n == null ? "" : n; return; }
             if (!TelephonyManager.ACTION_PHONE_STATE_CHANGED.equals(a)) return;
             String st = i.getStringExtra(TelephonyManager.EXTRA_STATE);

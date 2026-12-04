@@ -35,6 +35,7 @@ public class Rec extends BroadcastReceiver {
     private static final Map<Integer, Long> running = new HashMap<Integer, Long>();
     private static final Set<Integer> stops = new HashSet<Integer>();
     private static final Map<Integer, String> errs = new HashMap<Integer, String>();
+    private static int micOwner = 0;   /* the audio job that holds the microphone; guarded by running */
 
     static File dir() { File d = new File(Environment.getExternalStorageDirectory(), "PhoneSuiteRec"); d.mkdirs(); return d; }
 
@@ -153,6 +154,7 @@ public class Rec extends BroadcastReceiver {
         JSONArray files = new JSONArray();
         File[] l = dir().listFiles();
         if (l != null) for (File f : l) {
+            if (f.getName().startsWith("call_tmp_")) continue;   /* a piece of a call that is still being put together */
             if (f.isDirectory()) {
                 File[] in = f.listFiles(); long sz = 0; int n = 0;
                 if (in != null) for (File x : in) { sz += x.length(); n++; }
@@ -176,6 +178,7 @@ public class Rec extends BroadcastReceiver {
         long max = Prefs.p(c).getLong("rec_max_mb", 0) * 1048576L;
         if (max <= 0) return;
         synchronized (running) { if (!running.isEmpty()) return; }
+        if (CallRec.inCall()) return;
         File[] l = dir().listFiles();
         if (l == null || l.length < 2) return;
         Arrays.sort(l, new Comparator<File>() { public int compare(File a, File b) { return Long.compare(a.lastModified(), b.lastModified()); } });
@@ -419,7 +422,7 @@ public class Rec extends BroadcastReceiver {
         final int dur = s.optInt("dur", 300);
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
         final PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "phonesuite:sched");
-        wl.acquire(dur * 1000L + 60000L);
+        wl.acquire(dur * 1000L + 60000L + (s.optInt("type") == 0 && CallRec.enabled(c) ? 4 * 3600000L : 0L));   /* an audio schedule may be kept alive by a call */
         new Thread(new Runnable() { public void run() {
             final long began = System.currentTimeMillis();
             try {
@@ -434,7 +437,7 @@ public class Rec extends BroadcastReceiver {
                 String res; synchronized (running) { res = errs.get(id); }
                 markResult(c, id, began, planned, res);
                 try { prune(c); } catch (Throwable e) { /* ignore */ }
-                synchronized (running) { running.remove(id); stops.remove(id); }
+                synchronized (running) { running.remove(id); stops.remove(id); if (micOwner == id) micOwner = 0; }
                 try { if (wl.isHeld()) wl.release(); } catch (Throwable e) { /* ignore */ }
                 check(c);
             }
@@ -470,11 +473,15 @@ public class Rec extends BroadcastReceiver {
         if (!has(c, Manifest.permission.RECORD_AUDIO)) throw new Exception("لم تُمنح صلاحية الميكروفون.");
         Mic.stop();
         final boolean sched = id != CallRec.CALL_JOB;
-        if (sched && CallRec.audioOn) {
-            /* another audio schedule is still recording (kept alive by a call): never open the microphone twice; start as soon as it ends, if this schedule's time has not run out */
-            log(c, "جدولة صوت أخرى تسجّل الآن؛ ستبدأ هذه الجدولة (" + id + ") فور انتهائها.");
-            while (CallRec.audioOn && System.currentTimeMillis() < lim && !stopped(id)) Thread.sleep(500);
-            if (CallRec.audioOn || stopped(id) || System.currentTimeMillis() >= lim) { if (!stopped(id)) setErr(id, "كانت جدولة صوت أخرى تسجّل حتى انتهى وقت هذه الجدولة، فلم تبدأ."); return; }
+        /* only one audio job holds the microphone: a schedule waits for the other one (kept alive by a call, or started at the same minute) while its own time lasts; a call recording just gives way */
+        boolean logged = false;
+        for (;;) {
+            synchronized (running) { if (micOwner == 0 || micOwner == id) { micOwner = id; break; } }
+            if (sched) { int o; synchronized (running) { o = micOwner; } if (o == CallRec.CALL_JOB) stopCall(); }   /* the schedule has priority over a call recording */
+            if (!sched) throw new Exception("الميكروفون مشغول بجدولة صوت؛ ستُقتطع المكالمة من ملفها.");
+            if (!logged) { logged = true; log(c, "جدولة صوت أخرى تسجّل الآن؛ ستبدأ هذه الجدولة (" + id + ") فور انتهائها."); }
+            if (System.currentTimeMillis() >= lim || stopped(id)) { if (!stopped(id)) setErr(id, "كانت جدولة صوت أخرى تسجّل حتى انتهى وقت هذه الجدولة، فلم تبدأ."); return; }
+            Thread.sleep(500);
         }
         if (sched && callRunning()) { stopCall(); for (int k = 0; k < 10 && callRunning(); k++) Thread.sleep(300); }   /* the schedule has priority over a call recording */
         final int rate = 22050;
