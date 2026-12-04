@@ -38,6 +38,18 @@ final class Cam {
     }
 
     /** torch on/off and zoom (1 = none, up to what the camera supports) */
+    private static volatile boolean focusFixed;
+
+    /** continuous autofocus keeps the lens motor moving (an audible ticking); a fixed focus keeps it still */
+    private static void applyFocus(Camera.Parameters p) {
+        List<String> fm = p.getSupportedFocusModes();
+        if (fm == null) return;
+        if (focusFixed) {
+            if (fm.contains(Camera.Parameters.FOCUS_MODE_FIXED)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_FIXED);
+            else if (fm.contains(Camera.Parameters.FOCUS_MODE_AUTO)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_AUTO);   /* auto only moves when asked */
+        } else if (fm.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
+    }
+
     static synchronized Api.Res set(int id, String body) {
         try {
             JSONObject o = new JSONObject(body);
@@ -49,6 +61,7 @@ final class Cam {
                 torchOn = o.optBoolean("torch");
                 p.setFlashMode(torchOn ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
             }
+            if (o.has("focus")) { focusFixed = "fixed".equals(o.optString("focus")); applyFocus(p); }
             if (o.has("zoom")) {
                 if (!p.isZoomSupported()) return Api.err(501, "هذه الكاميرا لا تدعم التكبير.");
                 List<Integer> r = p.getZoomRatios();
@@ -185,8 +198,7 @@ final class Cam {
         tex = new SurfaceTexture(10);   /* kept in a field: if it is garbage collected the preview stops and the picture never arrives */
         cam.setPreviewTexture(tex);
         Camera.Parameters p = cam.getParameters();
-        List<String> fm = p.getSupportedFocusModes();
-        if (fm != null && fm.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
+        applyFocus(p);
         try {   /* the biggest preview up to 1280 wide, so the frames are sharp enough for the page */
             Camera.Size pb = null;
             for (Camera.Size s : p.getSupportedPreviewSizes()) if (s.width <= 1280 && (pb == null || s.width * s.height > pb.width * pb.height)) pb = s;
