@@ -187,6 +187,11 @@ final class Cam {
         Camera.Parameters p = cam.getParameters();
         List<String> fm = p.getSupportedFocusModes();
         if (fm != null && fm.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
+        try {   /* the biggest preview up to 1280 wide, so the frames are sharp enough for the page */
+            Camera.Size pb = null;
+            for (Camera.Size s : p.getSupportedPreviewSizes()) if (s.width <= 1280 && (pb == null || s.width * s.height > pb.width * pb.height)) pb = s;
+            if (pb != null) p.setPreviewSize(pb.width, pb.height);
+        } catch (Throwable e) { /* keep the default */ }
         p.setJpegQuality(85);
         cam.setParameters(p);
         cam.startPreview();
@@ -210,7 +215,7 @@ final class Cam {
     private static Api.Res shot0(int id, int width, int quality) {
         try {
             open(id);
-            if (torchOn || (shutterOn && width < 3000)) return previewShot(id, width, quality);   /* live view uses preview frames when the shutter sound cannot be switched off */   /* a still capture makes the torch blink, a preview frame does not */
+            if (torchOn || width < 3000) return previewShot(id, width, quality);   /* live view and ordinary shots use preview frames: no shutter sound, no focus hunting for each picture; only the full-quality phone photo is a real capture */   /* a still capture makes the torch blink, a preview frame does not */
             Camera.Parameters p = cam.getParameters();
             Camera.Size best = null;
             for (Camera.Size s : p.getSupportedPictureSizes()) {
