@@ -130,6 +130,7 @@ final class Api {
             Matcher sm = SMSP.matcher(path);
             if (sm.matches()) return sm.group(2) == null ? Msgs.thread(c, Long.parseLong(sm.group(1))) : Msgs.markRead(c, Long.parseLong(sm.group(1)));
             if (path.equals("/api/apps")) return Apps.list(c);
+            if (path.equals("/api/apps/running")) return Apps.running(c);
             Matcher ap = APPP.matcher(path);
             if (ap.matches() && method.equals("POST")) {
                 String pkg = URLDecoder.decode(ap.group(1), "UTF-8");

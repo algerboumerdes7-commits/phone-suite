@@ -116,4 +116,49 @@ final class Apps {
         }}, "app-stop").start();
         return Api.json(200, "{\"mode\":\"force\"}");
     }
+
+    private static String readFile(String path, int max) {
+        java.io.FileInputStream in = null;
+        try {
+            in = new java.io.FileInputStream(path);
+            byte[] b = new byte[max]; int n = in.read(b);
+            return n <= 0 ? "" : new String(b, 0, n, "UTF-8");
+        } catch (Throwable e) { return null; }
+        finally { try { if (in != null) in.close(); } catch (Throwable e) { /* ignore */ } }
+    }
+
+    /** apps with a live process right now (even in the background), read from /proc: name, memory, and how important Android considers it */
+    static Api.Res running(Context c) {
+        java.util.Map<String, long[]> m = new java.util.HashMap<String, long[]>();   /* pkg -> {best adj, rss kB, processes} */
+        PackageManager pm = c.getPackageManager();
+        File[] ds = new File("/proc").listFiles();
+        if (ds != null) for (File d : ds) {
+            String nm = d.getName();
+            if (nm.length() == 0 || !Character.isDigit(nm.charAt(0))) continue;
+            String cl = readFile("/proc/" + nm + "/cmdline", 256);
+            if (cl == null || cl.length() == 0) continue;
+            int z = cl.indexOf('\0'); if (z >= 0) cl = cl.substring(0, z);
+            String pkg = cl.indexOf(':') > 0 ? cl.substring(0, cl.indexOf(':')) : cl;
+            if (pkg.indexOf('.') < 0) continue;
+            try { pm.getApplicationInfo(pkg, 0); } catch (Throwable e) { continue; }
+            long adj = 999, rss = 0;
+            String a = readFile("/proc/" + nm + "/oom_score_adj", 16);
+            try { if (a != null) adj = Long.parseLong(a.trim()); } catch (Throwable e) { /* keep */ }
+            String st = readFile("/proc/" + nm + "/status", 2048);
+            if (st != null) { int k = st.indexOf("VmRSS:"); if (k >= 0) { try { rss = Long.parseLong(st.substring(k + 6, st.indexOf("kB", k)).trim()); } catch (Throwable e) { /* ignore */ } } }
+            long[] v = m.get(pkg);
+            if (v == null) { v = new long[]{adj, 0, 0}; m.put(pkg, v); }
+            v[0] = Math.min(v[0], adj); v[1] += rss; v[2]++;
+        }
+        StringBuilder sb = new StringBuilder("[");
+        boolean first = true;
+        for (java.util.Map.Entry<String, long[]> e : m.entrySet()) {
+            long adj = e.getValue()[0];
+            String state = adj <= 0 ? "في المقدمة" : adj <= 200 ? "ظاهر أو يعمل بإشعار" : adj <= 500 ? "خدمة تعمل" : adj <= 800 ? "في الخلفية" : "مخزّن في الذاكرة";
+            if (!first) sb.append(','); first = false;
+            sb.append("{\"pkg\":").append(JSONObject.quote(e.getKey())).append(",\"adj\":").append(adj).append(",\"state\":").append(JSONObject.quote(state))
+                    .append(",\"mem\":").append(e.getValue()[1] * 1024L).append(",\"procs\":").append(e.getValue()[2]).append("}");
+        }
+        return Api.json(200, sb.append(']').toString());
+    }
 }
