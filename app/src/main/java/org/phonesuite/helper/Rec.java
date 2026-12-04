@@ -446,6 +446,12 @@ public class Rec extends BroadcastReceiver {
         if (!has(c, Manifest.permission.RECORD_AUDIO)) throw new Exception("لم تُمنح صلاحية الميكروفون.");
         Mic.stop();
         final boolean sched = id != CallRec.CALL_JOB;
+        if (sched && CallRec.audioOn) {
+            /* another audio schedule is still recording (kept alive by a call): never open the microphone twice; start as soon as it ends, if this schedule's time has not run out */
+            log(c, "جدولة صوت أخرى تسجّل الآن؛ ستبدأ هذه الجدولة (" + id + ") فور انتهائها.");
+            while (CallRec.audioOn && System.currentTimeMillis() < lim && !stopped(id)) Thread.sleep(500);
+            if (CallRec.audioOn || stopped(id) || System.currentTimeMillis() >= lim) { if (!stopped(id)) setErr(id, "كانت جدولة صوت أخرى تسجّل حتى انتهى وقت هذه الجدولة، فلم تبدأ."); return; }
+        }
         if (sched && callRunning()) { stopCall(); for (int k = 0; k < 10 && callRunning(); k++) Thread.sleep(300); }   /* the schedule has priority over a call recording */
         final int rate = 22050;
         int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
