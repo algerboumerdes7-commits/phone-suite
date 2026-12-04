@@ -53,18 +53,31 @@ final class Apps {
         return Api.json(200, "{\"requested\":true}");
     }
 
-    private static final String[] STOP_WORDS = {"فرض الإيقاف", "إيقاف إجباري", "إيقاف", "Force stop", "FORCE STOP", "Forcer l'arrêt", "FORCER L'ARRÊT", "Forcer l’arrêt", "Arrêter"};
-    private static final String[] OK_WORDS = {"موافق", "حسنا", "حسناً", "OK", "Ok", "Force stop", "Forcer l'arrêt", "Forcer l’arrêt", "FORCER L'ARRÊT", "فرض الإيقاف", "إيقاف"};
+    private static final String[] STOP_WORDS = {"فرض الإيقاف", "إيقاف إجباري", "إيقاف قسري", "فرض إيقاف", "Force stop", "Forcer l'arrêt", "Forcer l'arret", "Arrêt forcé"};
+    private static final String[] CONFIRM_WORDS = {"موافق", "حسنا", "حسناً", "OK", "Oui", "نعم"};
     private static volatile boolean stopping;
 
-    private static boolean tap(android.view.accessibility.AccessibilityNodeInfo root, String[] words, boolean confirm) {
-        for (String w : words) {
-            java.util.List<android.view.accessibility.AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByText(w);
-            if (l == null) continue;
-            for (android.view.accessibility.AccessibilityNodeInfo n : l) {
-                android.view.accessibility.AccessibilityNodeInfo t = n;
-                for (int up = 0; t != null && up < 4 && !t.isClickable(); up++) t = t.getParent();
-                if (t != null && t.isClickable() && t.isEnabled() && t.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true;
+    private static String norm(CharSequence t) { return t == null ? "" : t.toString().replace('\u2019', '\'').trim().toLowerCase(); }
+
+    /** every visible text in the window, to find buttons by their exact label (a partial match hits descriptions and wrong buttons) */
+    private static void walk(android.view.accessibility.AccessibilityNodeInfo n, java.util.List<android.view.accessibility.AccessibilityNodeInfo> out, int depth) {
+        if (n == null || depth > 25) return;
+        out.add(n);
+        for (int i = 0; i < n.getChildCount(); i++) walk(n.getChild(i), out, depth + 1);
+    }
+
+    private static boolean tap(android.view.accessibility.AccessibilityNodeInfo root, String[] words, java.util.List<String> seen) {
+        java.util.List<android.view.accessibility.AccessibilityNodeInfo> all = new java.util.ArrayList<android.view.accessibility.AccessibilityNodeInfo>();
+        walk(root, all, 0);
+        for (android.view.accessibility.AccessibilityNodeInfo n : all) {
+            String t = norm(n.getText()), d = norm(n.getContentDescription());
+            if (seen != null && t.length() > 0 && seen.size() < 40 && !seen.contains(t)) seen.add(t);
+            for (String w : words) {
+                String x = norm(w);
+                if (!x.equals(t) && !x.equals(d)) continue;
+                android.view.accessibility.AccessibilityNodeInfo c = n;
+                for (int up = 0; c != null && up < 4 && !(c.isClickable() && c.isEnabled()); up++) c = c.getParent();
+                if (c != null && c.isClickable() && c.isEnabled() && c.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true;
             }
         }
         return false;
@@ -84,14 +97,16 @@ final class Apps {
                 Intent i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null));
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NO_HISTORY | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
                 c.startActivity(i);
-                long end = System.currentTimeMillis() + 15000; boolean clicked = false, confirmed = false;
+                long end = System.currentTimeMillis() + 20000; boolean clicked = false, confirmed = false;
+                java.util.List<String> seen = new java.util.ArrayList<String>();
                 while (System.currentTimeMillis() < end) {
                     Thread.sleep(600);
                     android.view.accessibility.AccessibilityNodeInfo r = Ctl.activeRoot();
                     if (r == null) continue;
-                    if (!clicked) { clicked = tap(r, STOP_WORDS, false); continue; }
-                    if (tap(r, OK_WORDS, true)) { confirmed = true; break; }
+                    if (clicked && tap(r, CONFIRM_WORDS, seen)) { confirmed = true; break; }
+                    if (tap(r, STOP_WORDS, seen)) clicked = true;
                 }
+                Rec.log(c, "إيقاف بالقوة " + pkg + ": " + (confirmed ? "تم" : clicked ? "ضُغط الزر ولم يظهر التأكيد" : "لم يوجد زر الإيقاف") + (confirmed ? "" : " · نصوص الشاشة: " + seen));
                 Thread.sleep(400);
                 Ctl.global(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);   /* close the settings page instead of piling it up */
                 Thread.sleep(400);
