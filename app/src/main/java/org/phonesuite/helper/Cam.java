@@ -222,6 +222,11 @@ final class Cam {
         cam.setPreviewTexture(tex);
         Camera.Parameters p = cam.getParameters();
         applyFocus(p);
+        try {   /* biggest preview up to 1280 wide, so preview-frame pictures stay sharp */
+            Camera.Size pb = null;
+            for (Camera.Size s : p.getSupportedPreviewSizes()) if (s.width <= 1280 && (pb == null || s.width * s.height > pb.width * pb.height)) pb = s;
+            if (pb != null) p.setPreviewSize(pb.width, pb.height);
+        } catch (Throwable e) { /* keep the default */ }
         p.setJpegQuality(85);
         cam.setParameters(p);
         cam.startPreview();
@@ -245,7 +250,8 @@ final class Cam {
     private static Api.Res shot0(int id, int width, int quality) {
         try {
             open(id);
-            if (torchOn) return previewShot(id, width, quality);   /* a still capture makes the torch blink, a preview frame does not */   /* a still capture makes the torch blink, a preview frame does not */
+            /* a still capture makes the torch blink, a preview frame does not; and every still capture restarts the preview, which re-positions the lens (audible ticking, worst in macro), so with a chosen focus mode the live picture comes from preview frames */
+            if (torchOn || (!focusMode.equals("continuous") && width < 3000)) return previewShot(id, width, quality);   /* a still capture makes the torch blink, a preview frame does not */
             Camera.Parameters p = cam.getParameters();
             Camera.Size best = null;
             for (Camera.Size s : p.getSupportedPictureSizes()) {
