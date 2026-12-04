@@ -53,11 +53,14 @@ public class CallRec extends BroadcastReceiver {
         } catch (Throwable e) { Rec.log(c, "خطأ في تسجيل المكالمة: " + e); }
     }
 
+    /** the pieces of the current call in order: a cut file, or null = a recording of its own made by the call job (found by time when the call ends) */
+    private static final java.util.ArrayList<File> pieces = new java.util.ArrayList<File>();
+
     private static synchronized void start(Context c) {
         if (inCall) return;
-        inCall = true; callStart = System.currentTimeMillis();
+        inCall = true; callStart = System.currentTimeMillis(); pieces.clear();
         if (audioOn) { segStart = audioBytes; Rec.log(c, "بدأت مكالمة " + number + " أثناء تسجيل جدولة صوت؛ ستُقتطع منه عند انتهائها."); }
-        else { segStart = -1; String r = Rec.startCall(c); Rec.log(c, "بدأت مكالمة " + number + (r == null ? "؛ بدأ تسجيلها." : "؛ تعذّر تسجيلها: " + r)); }
+        else { segStart = -1; String r = Rec.startCall(c); if (r == null) pieces.add(null); Rec.log(c, "بدأت مكالمة " + number + (r == null ? "؛ بدأ تسجيلها." : "؛ تعذّر تسجيلها: " + r)); }
     }
 
     /** a schedule's audio recording has just begun: if a call is already going on, its part starts at the very beginning of the file */
@@ -65,28 +68,47 @@ public class CallRec extends BroadcastReceiver {
         if (inCall && enabled(c)) { segStart = 0; Rec.stopCall(); }
     }
 
+    /** a schedule's audio recording stopped (by hand, screen-state rule...) while a call is still going on: keep its part of the call and carry on with a recording of the call's own */
+    static synchronized void handOff(Context c, File src, long bytes, int rate) {
+        if (!inCall || !enabled(c)) return;
+        try {
+            if (segStart >= 0 && bytes - segStart >= rate) {
+                File p = new File(Rec.dir(), "call_tmp_" + callStart + "_" + pieces.size() + ".wav");
+                audioRate = rate; cut(c, src, segStart, bytes, p); pieces.add(p);
+            }
+            segStart = -1;
+            String r = Rec.startCall(c);
+            if (r == null) pieces.add(null);
+            Rec.log(c, "توقفت جدولة الصوت أثناء المكالمة؛ " + (r == null ? "تابع التطبيق تسجيل المكالمة بنفسه." : "تعذّرت متابعة التسجيل: " + r));
+        } catch (Throwable e) { Rec.log(c, "تعذّرت متابعة تسجيل المكالمة: " + e); }
+    }
+
     private static synchronized void end(final Context c) {
         if (!inCall) return;
         inCall = false;
         final long began = callStart, finished = System.currentTimeMillis();
         final String num = number, kind = outgoing ? "out" : "in";
-        final long from = segStart, to = audioBytes; final File src = audioFile; final boolean on = audioOn;
-        segStart = -1; number = ""; outgoing = false;
+        final long from = segStart, to = audioBytes; final File src = audioFile; final boolean on = audioOn; final int rate = audioRate;
+        final java.util.ArrayList<File> list = new java.util.ArrayList<File>(pieces);
+        segStart = -1; number = ""; outgoing = false; pieces.clear();
         new Thread(new Runnable() { public void run() {
             try {
                 if (from >= 0 && on && src != null && to > from) {
-                    cut(c, src, from, to, new File(Rec.dir(), name(kind, num, began) + ".wav"));
-                    File[] l0 = Rec.dir().listFiles();   /* the start of the call, recorded alone before the schedule began, if any */
-                    if (l0 != null) for (File f : l0) if (f.getName().startsWith("s" + CALL_JOB + "_audio_") && f.lastModified() >= began - 2000) f.renameTo(new File(Rec.dir(), name(kind, num, began) + "_part1.wav"));
+                    File p = new File(Rec.dir(), "call_tmp_" + began + "_" + list.size() + ".wav");
+                    audioRate = rate; cut(c, src, from, to, p); list.add(p);
                 }
-                else if (Rec.callRunning()) {
-                    Rec.stopCall();
-                    for (int k = 0; k < 20 && Rec.callRunning(); k++) Thread.sleep(300);
-                    File[] l = Rec.dir().listFiles(); File best = null;
-                    if (l != null) for (File f : l) if (f.getName().startsWith("s" + CALL_JOB + "_audio_") && (best == null || f.lastModified() > best.lastModified())) best = f;
-                    if (best != null) best.renameTo(new File(Rec.dir(), name(kind, num, began) + ".wav"));
-                }
-                Rec.log(c, "انتهت المكالمة " + num + " (" + (finished - began) / 1000 + " ث) وحُفظ تسجيلها.");
+                if (Rec.callRunning()) { Rec.stopCall(); for (int k = 0; k < 20 && Rec.callRunning(); k++) Thread.sleep(300); }
+                /* the call job's own recordings, oldest first, fill the gaps (null) in order */
+                java.util.ArrayList<File> own = new java.util.ArrayList<File>();
+                File[] l = Rec.dir().listFiles();
+                if (l != null) for (File f : l) if (f.getName().startsWith("s" + CALL_JOB + "_audio_") && f.lastModified() >= began - 3000) own.add(f);
+                java.util.Collections.sort(own, new java.util.Comparator<File>() { public int compare(File a, File b) { return Long.compare(a.lastModified(), b.lastModified()); } });
+                java.util.ArrayList<File> all = new java.util.ArrayList<File>(); int oi = 0;
+                for (File f : list) { if (f != null) all.add(f); else if (oi < own.size()) all.add(own.get(oi++)); }
+                while (oi < own.size()) all.add(own.get(oi++));
+                for (int k = 0; k < all.size(); k++)
+                    all.get(k).renameTo(new File(Rec.dir(), name(kind, num, began) + (all.size() > 1 ? "_part" + (k + 1) : "") + ".wav"));
+                Rec.log(c, "انتهت المكالمة " + num + " (" + (finished - began) / 1000 + " ث)؛ " + (all.isEmpty() ? "لم يُحفظ لها تسجيل." : "حُفظ تسجيلها في " + all.size() + " ملف."));
                 Rec.prune(c);
             } catch (Throwable e) { Rec.log(c, "تعذّر حفظ تسجيل المكالمة: " + e); }
         }}, "call-save").start();

@@ -95,6 +95,7 @@ public class Rec extends BroadcastReceiver {
 
     /** start what is due and set the alarm for the next start time */
     static void check(Context c) {
+        repairWavs();
         try {
             long now = System.currentTimeMillis(), next = -1;
             JSONArray a = load(c);
@@ -275,6 +276,29 @@ public class Rec extends BroadcastReceiver {
     static void stopCall() { synchronized (running) { if (running.containsKey(CallRec.CALL_JOB)) stops.add(CallRec.CALL_JOB); } }
 
     static boolean callRunning() { synchronized (running) { return running.containsKey(CallRec.CALL_JOB); } }
+
+    /** a recording whose app was killed has an empty WAV header: fill it in from the file's real length so it plays */
+    static void repairWavs() {
+        try {
+            File[] l = dir().listFiles();
+            if (l == null) return;
+            synchronized (running) { if (!running.isEmpty()) return; }
+            for (File f : l) {
+                if (!f.getName().endsWith(".wav") || f.length() <= 44) continue;
+                RandomAccessFile r = new RandomAccessFile(f, "rw");
+                try {
+                    r.seek(40); byte[] d = new byte[4]; r.readFully(d);
+                    if (d[0] == 0 && d[1] == 0 && d[2] == 0 && d[3] == 0) {
+                        long n = (f.length() - 44) & ~1L, rate = 22050;
+                        ByteArrayOutputStream h = new ByteArrayOutputStream();
+                        h.write("RIFF".getBytes()); le(h, 36 + n, 4); h.write("WAVEfmt ".getBytes()); le(h, 16, 4); le(h, 1, 2); le(h, 1, 2); le(h, rate, 4); le(h, rate * 2, 4); le(h, 2, 2); le(h, 16, 2);
+                        h.write("data".getBytes()); le(h, n, 4);
+                        r.seek(0); r.write(h.toByteArray());
+                    }
+                } finally { r.close(); }
+            }
+        } catch (Throwable e) { /* ignore */ }
+    }
 
     static Api.Res quick(Context c, String body) throws Exception {
         JSONObject b = new JSONObject(body == null || body.length() == 0 ? "{}" : body);
@@ -483,6 +507,7 @@ public class Rec extends BroadcastReceiver {
             f.write(h.toByteArray());
             f.close();
             if (bytes == 0) out.delete();
+            else if (sched) CallRec.handOff(c, out, bytes, rate);
         }
     }
     private static void le(ByteArrayOutputStream o, long v, int n) { for (int i = 0; i < n; i++) o.write((int) (v >> (8 * i)) & 255); }
