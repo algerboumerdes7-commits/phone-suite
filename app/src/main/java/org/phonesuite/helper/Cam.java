@@ -205,7 +205,11 @@ final class Cam {
         idle.start();
     }
 
+    /** true while a video recording (schedule or by hand) holds the camera: live view must not try to open it, nor close the phone's camera app because of it */
+    static volatile boolean heldByRecorder;
+
     private static void open(int id) throws Exception {
+        if (heldByRecorder) throw new IllegalStateException("الكاميرا تُستعمل الآن في تسجيل فيديو على الهاتف.");
         if (otherInFront()) throw new IllegalStateException("الكاميرا مستعملة الآن بتطبيق الكاميرا في الهاتف. تعود تلقائياً عند إغلاقه.");
         if (cam != null && curId == id) return;
         release();

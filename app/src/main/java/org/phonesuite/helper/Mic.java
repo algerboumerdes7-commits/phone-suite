@@ -25,7 +25,7 @@ final class Mic {
     private static volatile long lastPull = 0;
     private static AudioRecord rec;
 
-    private static void ensure(Context c) {
+    private static synchronized void ensure(Context c) {   /* two pulls arriving together must not open the microphone twice */
         if (run) return;
         if (Build.VERSION.SDK_INT >= 23 && c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             throw new SecurityException("RECORD_AUDIO");

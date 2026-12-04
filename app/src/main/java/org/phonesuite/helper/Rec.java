@@ -550,6 +550,7 @@ public class Rec extends BroadcastReceiver {
                 for (int i = 0; i < Camera.getNumberOfCameras(); i++) { Camera.CameraInfo ci = new Camera.CameraInfo(); Camera.getCameraInfo(i, ci); if (ci.facing == want) { cid = i; break; } }
                 if (cid < 0) throw new Exception("هذه الكاميرا غير موجودة في الهاتف.");
                 cam = Cam.openCamera(cid);
+                Cam.heldByRecorder = true;
                 cam.setErrorCallback(new Camera.ErrorCallback() { public void onError(int e, Camera c) { lost[0] = true; } });
                 tex = new android.graphics.SurfaceTexture(11);
                 cam.setPreviewTexture(tex);
@@ -576,6 +577,7 @@ public class Rec extends BroadcastReceiver {
             try { r.reset(); } catch (Throwable e) { /* ignore */ }
             try { r.release(); } catch (Throwable e) { /* ignore */ }
             if (vd != null) try { vd.release(); } catch (Throwable e) { /* ignore */ }
+            Cam.heldByRecorder = false;
             if (cam != null) { try { cam.lock(); } catch (Throwable e) { /* ignore */ } try { cam.stopPreview(); } catch (Throwable e) { /* ignore */ } try { cam.release(); } catch (Throwable e) { /* ignore */ } }
             if (!started) out.delete();
         }
