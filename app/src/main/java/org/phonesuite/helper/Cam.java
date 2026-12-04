@@ -218,6 +218,7 @@ final class Cam {
                 new Thread(new Runnable() { public void run() { release(); } }, "cam-yield").start();
             }
         });
+        try { cam.enableShutterSound(false); } catch (Throwable e) { /* the phone may force the sound (some regions/models) */ }
         tex = new SurfaceTexture(10);   /* kept in a field: if it is garbage collected the preview stops and the picture never arrives */
         cam.setPreviewTexture(tex);
         Camera.Parameters p = cam.getParameters();
