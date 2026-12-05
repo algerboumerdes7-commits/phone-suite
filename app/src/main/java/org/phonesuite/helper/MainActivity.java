@@ -110,6 +110,20 @@ public class MainActivity extends Activity {
             }
         }));
 
+        root.addView(text("رقم تُرسَل إليه التنبيهات (رقمك الآخر): عند تغيير شريحة الهاتف، وعند نزول البطارية إلى 5%", 14, true));
+        final EditText alertNum = field("مثال: 0555123456", Prefs.p(this).getString("alert_num", ""), false);
+        root.addView(alertNum);
+        root.addView(text("عند وضع شريحة أخرى في الهاتف يرسل إلى هذا الرقم رسالة برقم الشريحة الجديدة وموقع الهاتف. وعند نزول البطارية إلى 5% يرسل آخر موقع له. عند الحفظ تُعتبر الشريحة الحالية هي شريحتك. اتركه فارغاً للتعطيل. وأوامر الرسائل الجديدة: «الكلمة loc» يردّ برابط موقعه، و«الكلمة status» يردّ ببطاريته وشبكاته.", 12, false));
+        root.addView(button("حفظ رقم التنبيهات", new View.OnClickListener() {
+            public void onClick(View v) {
+                String n = alertNum.getText().toString().trim().replace(" ", "");
+                if (n.length() != 0 && !n.matches("\\+?[0-9]{3,20}")) { android.widget.Toast.makeText(MainActivity.this, "رقم غير صالح (أرقام فقط).", android.widget.Toast.LENGTH_LONG).show(); return; }
+                Prefs.p(MainActivity.this).edit().putString("alert_num", n).apply();
+                if (n.length() != 0) Alerts.baseline(MainActivity.this);
+                android.widget.Toast.makeText(MainActivity.this, n.length() == 0 ? "عُطّلت التنبيهات." : "حُفظ الرقم، وسُجّلت الشريحة الحالية.", android.widget.Toast.LENGTH_LONG).show();
+            }
+        }));
+
         root.addView(text("شبكة الواي فاي للأمر wifi (اتركها فارغة لتشغيل الواي فاي فقط)", 14, true));
         final EditText homeSsid = field("اسم الشبكة", Prefs.p(this).getString("home_ssid", ""), false);
         final EditText homePass = field("كلمة سر الشبكة", Prefs.p(this).getString("home_pass", ""), false);

@@ -25,6 +25,7 @@ public class BootReceiver extends BroadcastReceiver {
         /* an unset flag counts as "running": the service was started before this version existed */
         if (!Prefs.p(c).getBoolean("running", true)) return;
         if (Prefs.url(c).trim().isEmpty() || Prefs.token(c).trim().isEmpty()) return;
+        if (act.equals("android.intent.action.BOOT_COMPLETED") || act.equals("android.intent.action.SIM_STATE_CHANGED") || act.equals("android.intent.action.QUICKBOOT_POWERON")) Alerts.simCheck(c);
         if (act.equals(WATCHDOG)) schedule(c);   /* the check is a one-off alarm: set the next one */
         Intent i = new Intent(c, RelayService.class);
         if (act.equals(WATCHDOG)) i.setAction(WATCHDOG);

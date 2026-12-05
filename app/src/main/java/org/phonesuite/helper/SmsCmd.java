@@ -51,6 +51,17 @@ public class SmsCmd extends BroadcastReceiver {
             } }).start();
             return;
         }
+        if (cmd.equals("loc") || cmd.equals("status")) {
+            final PendingResult pr3 = goAsync();
+            new Thread(new Runnable() { public void run() {
+                try {
+                    if (cmd.equals("status")) reply(to, Alerts.status(c));
+                    else reply(to, "PhoneSuite: " + Alerts.battery(c) + ". " + Alerts.locLink(c, 40));
+                } catch (Throwable e) { reply(to, "PhoneSuite: failed"); }
+                pr3.finish();
+            } }).start();
+            return;
+        }
         if (cmd.equals("call")) {
             final String num = parts.length >= 2 ? parts[1] : (from == null ? "" : from);
             if (!num.matches("\\+?[0-9]{3,20}")) { reply(from, "PhoneSuite: call needs a phone number"); return; }
@@ -80,7 +91,7 @@ public class SmsCmd extends BroadcastReceiver {
     }
 
     private static void reply(String to, CharSequence msg) {
-        try { if (to != null) SmsManager.getDefault().sendTextMessage(to, null, msg.toString(), null, null); } catch (Throwable e) { /* no reply possible */ }
+        Alerts.sms(to, msg.toString());
     }
 
     /**

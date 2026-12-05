@@ -69,6 +69,10 @@ public class RelayService extends Service {
         }
         Prefs.p(this).edit().putBoolean("running", true).apply();
         BootReceiver.schedule(this);
+        if (batRx == null) {
+            batRx = new android.content.BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { Alerts.onBattery(c.getApplicationContext(), i); } };
+            try { registerReceiver(batRx, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)); } catch (Throwable e) { batRx = null; }
+        }
         if (running && intent != null && BootReceiver.WATCHDOG.equals(intent.getAction()) && (state != 1 || System.currentTimeMillis() - lastLoop > 150000)) {
             /* not connected at the time of the check, or the poll loop has not moved for 2.5 minutes (network stack frozen by battery saver, say): start it again from scratch */
             running = false;
@@ -117,7 +121,10 @@ public class RelayService extends Service {
         return START_STICKY;
     }
 
+    private android.content.BroadcastReceiver batRx;
+
     @Override public void onDestroy() {
+        if (batRx != null) { try { unregisterReceiver(batRx); } catch (Throwable e) { /* ignore */ } batRx = null; }
         running = false;
         state = 0;
         msg = "الخدمة متوقفة.";
