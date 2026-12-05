@@ -315,7 +315,7 @@ public class Rec extends BroadcastReceiver {
             if (Cam.otherInFront()) return Api.err(409, "تطبيق الكاميرا في الهاتف مفتوح الآن.");
         }
         synchronized (running) { if (running.containsKey(id)) return Api.err(400, "التسجيل يعمل الآن."); }
-        JSONObject s = new JSONObject().put("id", id).put("type", scr ? 4 : 3).put("src", b.optInt("src", 0)).put("q", b.optInt("q", 1)).put("scr", 0).put("dur", 14400).put("name", "تسجيل يدوي");
+        JSONObject s = new JSONObject().put("id", id).put("type", scr ? 4 : 3).put("src", b.optInt("src", 0)).put("q", b.optInt("q", 1)).put("fps", b.optInt("fps", 0)).put("scr", 0).put("dur", 14400).put("name", "تسجيل يدوي");
         return launch(c, id, 0, s) ? Api.json(200, "{\"ok\":true}") : Api.err(500, "تعذّر بدء التسجيل.");
     }
 
@@ -438,7 +438,7 @@ public class Rec extends BroadcastReceiver {
                 String stamp = fmt("yyyyMMdd_HHmmss", System.currentTimeMillis());
                 int t = s.optInt("type");
                 if (t == 0) audio(c, id, dur, s.optInt("scr"), new File(dir(), "s" + id + "_audio_" + stamp + ".wav"));
-                else if (t >= 3) video(c, id, t == 4, s.optInt("src"), s.optInt("q", 1), dur, s.optInt("scr"), new File(dir(), "s" + id + "_" + (t == 3 ? "video" : "screenvideo") + "_" + stamp + ".mp4"));
+                else if (t >= 3) video(c, id, t == 4, s.optInt("src"), s.optInt("q", 1), s.optInt("fps", 0), dur, s.optInt("scr"), new File(dir(), "s" + id + "_" + (t == 3 ? "video" : "screenvideo") + "_" + stamp + ".mp4"));
                 else photos(c, id, t, s.optInt("src"), dur, s.optInt("interval", 10), s.optInt("scr"), new File(dir(), "s" + id + "_" + (t == 1 ? "camera" : "screen") + "_" + stamp));
             } catch (Throwable e) { setErr(id, e.getMessage() == null ? e.toString() : e.getMessage()); }
             finally {
@@ -528,7 +528,7 @@ public class Rec extends BroadcastReceiver {
     private static void le(ByteArrayOutputStream o, long v, int n) { for (int i = 0; i < n; i++) o.write((int) (v >> (8 * i)) & 255); }
 
     /** one MP4 file: the camera (with sound when allowed) or the screen */
-    private static void video(Context c, int id, boolean screen, int src, int q, int dur, int scr, File out) throws Exception {
+    private static void video(Context c, int id, boolean screen, int src, int q, int fps, int dur, int scr, File out) throws Exception {
         final long lim = System.currentTimeMillis() + dur * 1000L;
         if (!waitScr(c, id, scr, lim)) return;
         android.media.MediaRecorder r = new android.media.MediaRecorder();
@@ -547,7 +547,7 @@ public class Rec extends BroadcastReceiver {
                 r.setVideoSource(MediaRecorder.VideoSource.SURFACE);
                 r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
                 r.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
-                r.setVideoSize(w, h); r.setVideoFrameRate(qi >= 2 ? 24 : 15); r.setVideoEncodingBitRate(kbps[qi] * 1000);
+                r.setVideoSize(w, h); r.setVideoFrameRate(fps > 0 ? Math.min(60, fps) : qi >= 2 ? 24 : 15); r.setVideoEncodingBitRate(kbps[qi] * 1000);
                 r.setOutputFile(out.getAbsolutePath());
                 r.prepare();
                 vd = mp.createVirtualDisplay("phonesuite-rec", w, h, dm.densityDpi, android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.getSurface(), null, null);
@@ -579,6 +579,7 @@ public class Rec extends BroadcastReceiver {
                 android.media.CamcorderProfile pr = android.media.CamcorderProfile.get(cid, pq);
                 if (mic) r.setProfile(pr);
                 else { r.setOutputFormat(pr.fileFormat); r.setVideoFrameRate(pr.videoFrameRate); r.setVideoSize(pr.videoFrameWidth, pr.videoFrameHeight); r.setVideoEncodingBitRate(pr.videoBitRate); r.setVideoEncoder(pr.videoCodec); }
+                if (fps > 0) r.setVideoFrameRate(Math.min(60, fps));
                 Camera.CameraInfo ci = new Camera.CameraInfo(); Camera.getCameraInfo(cid, ci);
                 r.setOrientationHint(ci.orientation);
                 r.setOutputFile(out.getAbsolutePath());
