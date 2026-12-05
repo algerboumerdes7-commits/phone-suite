@@ -174,7 +174,9 @@ final class Find {
 
     /** the phone dials the given number and, once the call is on, switches the loudspeaker on (used by the page's "call me" button) */
     static Api.Res call(final Context c, String body) throws Exception {
-        String num = new org.json.JSONObject(body == null || body.length() == 0 ? "{}" : body).optString("number", "").trim();
+        org.json.JSONObject jb = new org.json.JSONObject(body == null || body.length() == 0 ? "{}" : body);
+        String num = jb.optString("number", "").trim();
+        final boolean spk = jb.optBoolean("speaker", true);
         if (!num.matches("\\+?[0-9]{3,20}")) return Api.err(400, "اكتب رقم هاتف صحيحاً (أرقام فقط).");
         if (android.os.Build.VERSION.SDK_INT >= 23 && c.checkSelfPermission(android.Manifest.permission.CALL_PHONE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             return Api.err(501, "صلاحية إجراء المكالمات غير ممنوحة: افتح تطبيق الهاتف ووافق عليها.");
@@ -183,7 +185,7 @@ final class Find {
         new Thread(new Runnable() { public void run() {
             try {
                 android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
-                for (int i = 0; i < 60; i++) { Thread.sleep(500); if (am.getMode() == android.media.AudioManager.MODE_IN_CALL) { am.setSpeakerphoneOn(true); break; } }
+                for (int i = 0; i < 60; i++) { Thread.sleep(500); if (am.getMode() == android.media.AudioManager.MODE_IN_CALL) { if (spk) am.setSpeakerphoneOn(true); break; } }
             } catch (Throwable e) { /* the call itself is already on its way */ }
         } }).start();
         return Api.json(200, "{\"ok\":true}");
