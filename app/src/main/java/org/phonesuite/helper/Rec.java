@@ -266,6 +266,7 @@ public class Rec extends BroadcastReceiver {
 
     /* ---- one-off recordings and photos started by hand from the camera tab (not in the schedule list) ---- */
     static final int QUICK_VIDEO = 999001;
+    static final int QUICK_SCREEN = 999004;
 
     /** a recording of its own for a call, when no audio schedule is running; returns an error text or null */
     static String startCall(Context c) {
@@ -305,18 +306,25 @@ public class Rec extends BroadcastReceiver {
 
     static Api.Res quick(Context c, String body) throws Exception {
         JSONObject b = new JSONObject(body == null || body.length() == 0 ? "{}" : body);
-        if (!has(c, Manifest.permission.CAMERA)) return Api.err(501, "لم تُمنح صلاحية الكاميرا. افتح تطبيق الهاتف واسمح بها.");
-        if (Cam.otherInFront()) return Api.err(409, "تطبيق الكاميرا في الهاتف مفتوح الآن.");
-        synchronized (running) { if (running.containsKey(QUICK_VIDEO)) return Api.err(400, "التسجيل يعمل الآن."); }
-        JSONObject s = new JSONObject().put("id", QUICK_VIDEO).put("type", 3).put("src", b.optInt("src", 0)).put("scr", 0).put("dur", 14400).put("name", "تسجيل يدوي");
-        return launch(c, QUICK_VIDEO, 0, s) ? Api.json(200, "{\"ok\":true}") : Api.err(500, "تعذّر بدء التسجيل.");
+        boolean scr = b.optBoolean("screen", false);
+        int id = scr ? QUICK_SCREEN : QUICK_VIDEO;
+        if (scr) {
+            if (!Scr.granted()) return Api.err(501, "تصوير الشاشة يحتاج إذناً: افتح تطبيق الهاتف واضغط «السماح بعرض الشاشة».");
+        } else {
+            if (!has(c, Manifest.permission.CAMERA)) return Api.err(501, "لم تُمنح صلاحية الكاميرا. افتح تطبيق الهاتف واسمح بها.");
+            if (Cam.otherInFront()) return Api.err(409, "تطبيق الكاميرا في الهاتف مفتوح الآن.");
+        }
+        synchronized (running) { if (running.containsKey(id)) return Api.err(400, "التسجيل يعمل الآن."); }
+        JSONObject s = new JSONObject().put("id", id).put("type", scr ? 4 : 3).put("src", b.optInt("src", 0)).put("scr", 0).put("dur", 14400).put("name", "تسجيل يدوي");
+        return launch(c, id, 0, s) ? Api.json(200, "{\"ok\":true}") : Api.err(500, "تعذّر بدء التسجيل.");
     }
 
-    static Api.Res quickStatus() throws Exception {
+    static Api.Res quickStatus(boolean scr) throws Exception {
+        int id = scr ? QUICK_SCREEN : QUICK_VIDEO;
         boolean on; String err; long st = 0;
-        synchronized (running) { on = running.containsKey(QUICK_VIDEO); err = errs.get(QUICK_VIDEO); Long t = running.get(QUICK_VIDEO); if (t != null) st = t; }
+        synchronized (running) { on = running.containsKey(id); err = errs.get(id); Long t = running.get(id); if (t != null) st = t; }
         File best = null; File[] l = dir().listFiles();
-        if (l != null) for (File f : l) if (f.getName().startsWith("s" + QUICK_VIDEO + "_video_") && (best == null || f.lastModified() > best.lastModified())) best = f;
+        if (l != null) for (File f : l) if (f.getName().startsWith("s" + id + "_" + (scr ? "screenvideo_" : "video_")) && (best == null || f.lastModified() > best.lastModified())) best = f;
         return Api.json(200, new JSONObject().put("running", on).put("sec", on ? (System.currentTimeMillis() - st) / 1000 : 0).put("error", err == null ? "" : err).put("file", best == null ? "" : best.getName()).toString());
     }
 
