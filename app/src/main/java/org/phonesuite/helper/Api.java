@@ -192,6 +192,15 @@ final class Api {
             if (path.equals("/api/sched/stop") && method.equals("POST")) return Rec.stop(body);
             if (path.equals("/api/rec/delete") && method.equals("POST")) return Rec.deleteFile(body);
             if (path.equals("/api/rec/file") || path.equals("/api/rec/zip")) return Rec.file(c, query(q, "name"), path.endsWith("zip"));
+            if (path.equals("/api/alertnum")) {
+                if (method.equals("POST")) {
+                    String n = new JSONObject(body).optString("number", "").trim().replace(" ", "");
+                    if (n.length() != 0 && !n.matches("\\+?[0-9]{3,20}")) return err(400, "رقم غير صالح (أرقام فقط).");
+                    Prefs.p(c).edit().putString("alert_num", n).apply();
+                    if (n.length() != 0) Alerts.baseline(c);
+                }
+                return json(200, new JSONObject().put("number", Alerts.alertNumber(c)).toString());
+            }
             if (path.equals("/api/smscmd")) {
                 if (method.equals("POST")) {
                     String k = new JSONObject(body).optString("key", "").trim();
