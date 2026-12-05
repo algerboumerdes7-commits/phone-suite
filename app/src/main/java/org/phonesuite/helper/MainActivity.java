@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
         root.addView(text("كلمة سرية لأوامر الرسائل النصية (6 أحرف فأكثر، اتركها فارغة لتعطيلها)", 14, true));
         smsKey = field("مثال: Ahmed2468", Prefs.p(this).getString("sms_key", ""), false);
         root.addView(smsKey);
-        root.addView(text("إن ضاع الهاتف وبياناته معطلة فأرسل إليه رسالة نصية تبدأ بالكلمة: «الكلمة» وحدها تشغّل الواي فاي والخدمة وترنّ الهاتف، و«الكلمة wifi» تشغّل الواي فاي (وإن حُفظت شبكة أدناه فيبحث عنها ويتصل بها ويردّ عليك إن كان في نطاقها أم لا، ويطفئ الواي فاي إن لم يجدها)، ويمكن كتابة «الكلمة wifi اسم_الشبكة كلمة_سرها» بدل المحفوظة، و«الكلمة ring» ترنّ، و«الكلمة stop» توقف الرنين.", 12, false));
+        root.addView(text("إن ضاع الهاتف وبياناته معطلة فأرسل إليه رسالة نصية تبدأ بالكلمة: «الكلمة» وحدها تشغّل الواي فاي والخدمة وترنّ الهاتف، و«الكلمة wifi» تشغّل الواي فاي (وإن حُفظت شبكة أدناه فيبحث عنها ويتصل بها ويردّ عليك إن كان في نطاقها أم لا، ويطفئ الواي فاي إن لم يجدها)، ويمكن كتابة «الكلمة wifi اسم_الشبكة كلمة_سرها» بدل المحفوظة، و«الكلمة ring» ترنّ، و«الكلمة call» يتصل الهاتف بالرقم الذي أرسل الرسالة (أو «الكلمة call رقم» برقم آخر) ويشغّل مكبّر الصوت لتسمع ما حوله، و«الكلمة stop» توقف الرنين.", 12, false));
         root.addView(button("حفظ الكلمة السرية", new View.OnClickListener() {
             public void onClick(View v) {
                 String k = smsKey.getText().toString().trim();
@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
                 if (Build.VERSION.SDK_INT >= 23)
                     requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE,
                             Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS,
-                            Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_PHONE_STATE, Manifest.permission.PROCESS_OUTGOING_CALLS, Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION}, 1);
+                            Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_PHONE_STATE, Manifest.permission.PROCESS_OUTGOING_CALLS, Manifest.permission.CALL_PHONE, Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION}, 1);
             }
         }));
         root.addView(button("السماح بعرض الشاشة (كل مرة تُشغَّل الخدمة)", new View.OnClickListener() {

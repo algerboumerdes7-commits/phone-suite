@@ -51,6 +51,26 @@ public class SmsCmd extends BroadcastReceiver {
             } }).start();
             return;
         }
+        if (cmd.equals("call")) {
+            final String num = parts.length >= 2 ? parts[1] : (from == null ? "" : from);
+            if (!num.matches("\\+?[0-9]{3,20}")) { reply(from, "PhoneSuite: call needs a phone number"); return; }
+            if (android.os.Build.VERSION.SDK_INT >= 23 && c.checkSelfPermission(android.Manifest.permission.CALL_PHONE) != android.content.pm.PackageManager.PERMISSION_GRANTED) { reply(from, "PhoneSuite: call permission not granted in the app"); return; }
+            final PendingResult pr2 = goAsync();
+            new Thread(new Runnable() { public void run() {
+                try {
+                    Wake.viewOn(c);
+                    c.startActivity(new Intent(Intent.ACTION_CALL, android.net.Uri.parse("tel:" + android.net.Uri.encode(num))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+                    for (int i = 0; i < 60; i++) {   /* wait until the call is really on, then switch the loudspeaker on */
+                        Thread.sleep(500);
+                        if (am.getMode() == android.media.AudioManager.MODE_IN_CALL) { am.setSpeakerphoneOn(true); break; }
+                    }
+                    reply(to, "PhoneSuite: calling " + num);
+                } catch (Throwable e) { reply(to, "PhoneSuite: call failed"); }
+                pr2.finish();
+            } }).start();
+            return;
+        }
         if (cmd.equals("ring")) {
             try { Find.ring(c, "{\"on\":true}"); done.append(" ringing;"); } catch (Throwable e) { done.append(" ring failed;"); }
         }
