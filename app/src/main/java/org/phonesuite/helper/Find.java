@@ -75,6 +75,7 @@ final class Find {
     private static volatile boolean searching;
     private static volatile long searchStart;
     private static volatile String failMsg;
+    private static volatile long foundAt;   /* when the search finished: a rough or old result is still handed over once instead of searching again forever */
 
     /** the first call starts a search that keeps listening for up to 3 minutes (GPS may need that outdoors); the page asks again until it has a position */
     private static volatile boolean cancel;
@@ -93,7 +94,7 @@ final class Find {
         }
         synchronized (Find.class) {
             Location f = found;
-            if (f != null && System.currentTimeMillis() - f.getTime() < 120000) return fix(f);
+            if (f != null && (System.currentTimeMillis() - f.getTime() < 120000 || System.currentTimeMillis() - foundAt < 30000)) return fix(f);
             if (searching) return Api.json(200, "{\"searching\":true,\"elapsed\":" + (System.currentTimeMillis() - searchStart) / 1000 + ",\"info\":" + JSONObject.quote(progress) + "}");
             if (failMsg != null) { String fm = failMsg; failMsg = null; return Api.err(504, fm); }
             Location best = null;
@@ -166,6 +167,7 @@ final class Find {
                 String ev; synchronized (events) { ev = events.toString(); }
                 failMsg = "لم يصل أي موقع خلال 3 دقائق. حالة المصادر: " + d + "الأحداث: " + (ev.length() == 0 ? "لا شيء" : ev) + "— إن كان تطبيق GPS المنفصل يحدد موقعك فالمشكلة أن النظام لا يعطي الموقع لتطبيق يعمل في الخلفية: جرّب استثناء التطبيق من توفير البطارية وإضافته للتطبيقات المحمية.";
             }
+            foundAt = System.currentTimeMillis();
             searching = false;
         }
     }
