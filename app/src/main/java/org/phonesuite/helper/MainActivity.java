@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
         root.addView(text("كلمة سرية لأوامر الرسائل النصية (6 أحرف فأكثر، اتركها فارغة لتعطيلها)", 14, true));
         smsKey = field("مثال: Ahmed2468", Prefs.p(this).getString("sms_key", ""), false);
         root.addView(smsKey);
-        root.addView(text("إن ضاع الهاتف وبياناته معطلة فأرسل إليه رسالة نصية تبدأ بالكلمة: «الكلمة» وحدها تشغّل الواي فاي والخدمة وترنّ الهاتف، و«الكلمة wifi» تشغّل الواي فاي فقط، و«الكلمة ring» ترنّ، و«الكلمة stop» توقف الرنين.", 12, false));
+        root.addView(text("إن ضاع الهاتف وبياناته معطلة فأرسل إليه رسالة نصية تبدأ بالكلمة: «الكلمة» وحدها تشغّل الواي فاي والخدمة وترنّ الهاتف، و«الكلمة wifi» تشغّل الواي فاي (وإن حُفظت شبكة أدناه فيبحث عنها ويتصل بها ويردّ عليك إن كان في نطاقها أم لا، ويطفئ الواي فاي إن لم يجدها)، ويمكن كتابة «الكلمة wifi اسم_الشبكة كلمة_سرها» بدل المحفوظة، و«الكلمة ring» ترنّ، و«الكلمة stop» توقف الرنين.", 12, false));
         root.addView(button("حفظ الكلمة السرية", new View.OnClickListener() {
             public void onClick(View v) {
                 String k = smsKey.getText().toString().trim();
@@ -109,6 +109,18 @@ public class MainActivity extends Activity {
                 android.widget.Toast.makeText(MainActivity.this, k.length() == 0 ? "عُطّلت أوامر الرسائل." : "حُفظت الكلمة السرية.", android.widget.Toast.LENGTH_LONG).show();
             }
         }));
+
+        root.addView(text("شبكة الواي فاي للأمر wifi (اتركها فارغة لتشغيل الواي فاي فقط)", 14, true));
+        final EditText homeSsid = field("اسم الشبكة", Prefs.p(this).getString("home_ssid", ""), false);
+        final EditText homePass = field("كلمة سر الشبكة", Prefs.p(this).getString("home_pass", ""), false);
+        root.addView(homeSsid); root.addView(homePass);
+        root.addView(button("حفظ شبكة الواي فاي", new View.OnClickListener() {
+            public void onClick(View v) {
+                Prefs.p(MainActivity.this).edit().putString("home_ssid", homeSsid.getText().toString().trim()).putString("home_pass", homePass.getText().toString()).apply();
+                android.widget.Toast.makeText(MainActivity.this, "حُفظت شبكة الواي فاي.", android.widget.Toast.LENGTH_LONG).show();
+            }
+        }));
+
 
         root.addView(text("إعادة محاولة الاتصال تلقائياً إن انقطع، كل", 14, true));
         final int[] mins = {1, 2, 3, 5, 10, 15, 30};
