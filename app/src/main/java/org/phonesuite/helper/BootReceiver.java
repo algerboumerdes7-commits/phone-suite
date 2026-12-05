@@ -25,6 +25,7 @@ public class BootReceiver extends BroadcastReceiver {
         /* an unset flag counts as "running": the service was started before this version existed */
         if (!Prefs.p(c).getBoolean("running", true)) return;
         if (Prefs.url(c).trim().isEmpty() || Prefs.token(c).trim().isEmpty()) return;
+        if (act.equals(WATCHDOG)) schedule(c);   /* the check is a one-off alarm: set the next one */
         Intent i = new Intent(c, RelayService.class);
         if (act.equals(WATCHDOG)) i.setAction(WATCHDOG);
         try {
@@ -48,7 +49,9 @@ public class BootReceiver extends BroadcastReceiver {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             Intent i = new Intent(c, BootReceiver.class).setAction(WATCHDOG);
             PendingIntent pi = PendingIntent.getBroadcast(c, 7, i, PendingIntent.FLAG_UPDATE_CURRENT);
-            am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + 300000, 300000, pi);
+            long at = android.os.SystemClock.elapsedRealtime() + Prefs.retryMin(c) * 60000L;
+            if (Build.VERSION.SDK_INT >= 23) am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
+            else am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
         } catch (Throwable e) { /* ignore */ }
     }
 

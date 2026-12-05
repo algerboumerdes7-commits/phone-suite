@@ -69,8 +69,8 @@ public class RelayService extends Service {
         }
         Prefs.p(this).edit().putBoolean("running", true).apply();
         BootReceiver.schedule(this);
-        if (running && intent != null && BootReceiver.WATCHDOG.equals(intent.getAction()) && System.currentTimeMillis() - lastLoop > 150000) {
-            /* the poll loop has not moved for 2.5 minutes (network stack frozen by battery saver, say): start it again */
+        if (running && intent != null && BootReceiver.WATCHDOG.equals(intent.getAction()) && (state != 1 || System.currentTimeMillis() - lastLoop > 150000)) {
+            /* not connected at the time of the check, or the poll loop has not moved for 2.5 minutes (network stack frozen by battery saver, say): start it again from scratch */
             running = false;
             try { if (loop != null) loop.interrupt(); } catch (Throwable e) { /* ignore */ }
             if (pool != null) pool.shutdownNow();

@@ -100,6 +100,25 @@ public class MainActivity extends Activity {
             }
         }));
 
+        root.addView(text("إعادة محاولة الاتصال تلقائياً إن انقطع، كل", 14, true));
+        final int[] mins = {1, 2, 3, 5, 10, 15, 30};
+        String[] labels = new String[mins.length];
+        for (int k = 0; k < mins.length; k++) labels[k] = mins[k] + (mins[k] == 1 ? " دقيقة" : " دقائق");
+        android.widget.Spinner rs = new android.widget.Spinner(this);
+        rs.setAdapter(new android.widget.ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+        int cur = Prefs.retryMin(this), sel = 1;
+        for (int k = 0; k < mins.length; k++) if (mins[k] == cur) sel = k;
+        rs.setSelection(sel);
+        rs.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
+                if (Prefs.retryMin(MainActivity.this) == mins[pos]) return;
+                Prefs.p(MainActivity.this).edit().putInt("retry_min", mins[pos]).apply();
+                if (Prefs.p(MainActivity.this).getBoolean("running", false)) BootReceiver.schedule(MainActivity.this);
+            }
+            public void onNothingSelected(android.widget.AdapterView<?> p) { }
+        });
+        root.addView(rs);
+
         status = text("", 16, true);
         root.addView(status);
         root.addView(button("بدء الخدمة", new View.OnClickListener() {

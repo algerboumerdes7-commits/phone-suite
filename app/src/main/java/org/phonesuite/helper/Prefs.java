@@ -18,6 +18,8 @@ final class Prefs {
         String v = p(c).getString("session", "main").trim().replaceAll("[^A-Za-z0-9_.-]", "");
         return v.isEmpty() ? "main" : v;
     }
+    /** minutes between the checks that bring the connection back when it dropped */
+    static int retryMin(Context c) { int v = p(c).getInt("retry_min", 2); return v < 1 ? 1 : v > 60 ? 60 : v; }
     static String token(Context c) { return p(c).getString("token", ""); }
 
     static String pin(Context c) {
