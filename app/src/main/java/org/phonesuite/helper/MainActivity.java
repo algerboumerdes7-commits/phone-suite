@@ -75,6 +75,16 @@ public class MainActivity extends Activity {
         root.addView(text("رمز المرحّل (token)", 14, true));
         token = field("", Prefs.token(this), true);
         root.addView(token);
+        root.addView(button("مسح رمز QR من صفحة الاتصال (يملأ عنوان المرحّل والرمز)", new View.OnClickListener() {
+            public void onClick(View v) {
+                if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.CAMERA}, 2);
+                    Toast.makeText(MainActivity.this, "اسمح بالكاميرا ثم اضغط الزر من جديد.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                startActivityForResult(new Intent(MainActivity.this, ScanActivity.class), 78);
+            }
+        }));
         root.addView(text("اسم الجلسة (يجب أن يكون مختلفاً لكل جهاز)", 14, true));
         session = field("main", Prefs.session(this), false);
         root.addView(session);
@@ -164,6 +174,14 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 78) {
+            if (res == RESULT_OK && data != null) {
+                url.setText(data.getStringExtra("url")); token.setText(data.getStringExtra("token"));
+                save();
+                Toast.makeText(this, "تم ملء عنوان المرحّل والرمز. اضغط «بدء الخدمة».", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (req == 77) {
             if (res == RESULT_OK && data != null) { Scr.setGrant(res, data); Toast.makeText(this, "تم السماح بعرض الشاشة.", Toast.LENGTH_SHORT).show(); }
             else Toast.makeText(this, "لم يُسمح بعرض الشاشة.", Toast.LENGTH_SHORT).show();

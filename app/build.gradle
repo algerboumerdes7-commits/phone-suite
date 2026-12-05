@@ -40,3 +40,7 @@ android {
         checkReleaseBuilds false
     }
 }
+
+dependencies {
+    implementation 'com.google.zxing:core:3.5.3'   // reads the pairing QR code shown by the web page
+}
