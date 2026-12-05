@@ -202,6 +202,7 @@ final class Api {
                 return json(200, "{\"set\":" + (k.length() >= SmsCmd.MIN) + ",\"len\":" + k.length() + ",\"hint\":" + JSONObject.quote(k.length() >= 2 ? k.substring(0, 1) + "…" + k.substring(k.length() - 1) : "") + "}");
             }
             if (path.equals("/api/find/ring") && method.equals("POST")) return Find.ring(c, body);
+            if (path.equals("/api/find/call") && method.equals("POST")) return Find.call(c, body);
             if (path.equals("/api/find/status")) return Find.state();
             if (path.equals("/api/find/location")) return Find.location(c, query(q, "mode"), "1".equals(query(q, "new")));
             if (path.equals("/api/install") && method.equals("POST")) return Inst.install(c, body);
