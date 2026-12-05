@@ -59,7 +59,7 @@ final class Data {
                 done.countDown();
             }
         });
-        done.await();
+        if (!done.await(15, java.util.concurrent.TimeUnit.SECONDS)) throw new Exception("انتهت مهلة الانتظار.");
         if (out[1] != null) throw new Exception((Throwable) out[1]);
         @SuppressWarnings("unchecked") T r = (T) out[0];
         return r;
@@ -330,7 +330,13 @@ final class Data {
         for (int i = 0; i < ids.length(); i++) {
             if (kind.equals("files")) {
                 File f = res.resolve(ids.optString(i, ""));
-                if (f != null && f.exists() && !f.equals(res.resolve("/")) && deleteTree(f)) n++;
+                if (f != null && f.exists() && !f.equals(res.resolve("/"))) {
+                    boolean wasFile = f.isFile();
+                    if (deleteTree(f)) {
+                        n++;
+                        if (wasFile) try { MediaScannerConnection.scanFile(c, new String[]{f.getPath()}, null, null); } catch (Throwable e) { /* gallery refresh is optional */ }
+                    }
+                }
             } else if (kind.equals("contacts")) {
                 n += r.delete(ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, ids.optLong(i)), null, null) > 0 ? 1 : 0;
             } else if (kind.equals("photos") || kind.equals("videos") || kind.equals("documents")) {
