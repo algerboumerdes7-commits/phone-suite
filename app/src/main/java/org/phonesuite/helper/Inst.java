@@ -15,6 +15,8 @@ public class Inst extends BroadcastReceiver {
     static final String ACT = "org.phonesuite.helper.INSTALL_RESULT";
     static volatile long autoUntil = 0;
     static volatile String last = "";
+    static volatile String trail = "";   /* what the system reported, step by step, for the page to show */
+    static volatile String pkg = "";
 
     static Api.Res install(Context c, String body) throws Exception {
         JSONObject o = new JSONObject(body);
@@ -23,6 +25,13 @@ public class Inst extends BroadcastReceiver {
         if (f.length() < 1024 || !f.getName().toLowerCase(Locale.US).endsWith(".apk")) return Api.err(400, "هذا ليس ملف APK.");
         if (o.optBoolean("auto", true) && Ctl.enabled()) autoUntil = System.currentTimeMillis() + 120000; else autoUntil = 0;
         Wake.keep(c);
+        trail = ""; pkg = "";
+        try {
+            android.content.pm.PackageInfo ai = c.getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), 0);
+            if (ai == null) return Api.err(400, "ملف APK تالف أو غير مكتمل الرفع: لم يستطع النظام قراءته (الحجم على الهاتف " + f.length() + " بايت).");
+            pkg = ai.packageName == null ? "" : ai.packageName;
+            trail = "الحزمة " + pkg + " الإصدار " + ai.versionName + " (" + ai.versionCode + "), الحجم " + f.length() + "; ";
+        } catch (Throwable e) { /* the installer reports the problem itself */ }
         PackageInstaller pi = c.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         int id = pi.createSession(sp);
@@ -56,12 +65,15 @@ public class Inst extends BroadcastReceiver {
         }}, "inst-taps").start();
     }
 
-    static Api.Res status() {
-        return Api.json(200, "{\"result\":" + JSONObject.quote(last) + "}");
+    static Api.Res status(Context c) {
+        boolean inst = false; String cur = "";
+        try { if (pkg.length() > 0) { android.content.pm.PackageInfo pi = c.getPackageManager().getPackageInfo(pkg, 0); inst = true; cur = pi.versionName + " (" + pi.versionCode + ")"; } } catch (Throwable e) { /* not installed */ }
+        return Api.json(200, "{\"result\":" + JSONObject.quote(last) + ",\"trail\":" + JSONObject.quote(trail) + ",\"pkg\":" + JSONObject.quote(pkg) + ",\"installed\":" + inst + ",\"cur\":" + JSONObject.quote(cur) + "}");
     }
 
     @Override public void onReceive(Context c, Intent in) {
         int st = in.getIntExtra(PackageInstaller.EXTRA_STATUS, -1);
+        trail += "حالة النظام " + st + (in.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) == null ? "" : " (" + in.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) + ")") + "; ";
         if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent confirm = (Intent) in.getParcelableExtra(Intent.EXTRA_INTENT);
             if (confirm != null) { confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); try { c.startActivity(confirm); } catch (Throwable e) { last = "تعذّر فتح شاشة التثبيت: " + e; } }

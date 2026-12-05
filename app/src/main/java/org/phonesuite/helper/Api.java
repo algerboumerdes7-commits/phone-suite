@@ -215,7 +215,7 @@ final class Api {
             if (path.equals("/api/find/status")) return Find.state();
             if (path.equals("/api/find/location")) return Find.location(c, query(q, "mode"), "1".equals(query(q, "new")));
             if (path.equals("/api/install") && method.equals("POST")) return Inst.install(c, body);
-            if (path.equals("/api/install/status")) return Inst.status();
+            if (path.equals("/api/install/status")) return Inst.status(c);
             if (path.equals("/api/recover/start") && method.equals("POST")) return Recover.start(c, body);
             if (path.equals("/api/recover/stop") && method.equals("POST")) return Recover.stop();
             if (path.equals("/api/recover/status")) return Recover.status(intq(q, "since", 0));
