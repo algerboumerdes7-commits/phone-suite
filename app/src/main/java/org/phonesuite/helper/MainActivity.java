@@ -270,6 +270,17 @@ public class MainActivity extends Activity {
                 + "\nآخر إشارة وصلت من النظام: " + (Prefs.p(this).getLong("sig_at", 0) == 0 ? "لا شيء" : Prefs.p(this).getString("sig_act", "") + " — " + new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date(Prefs.p(this).getLong("sig_at", 0)))));
     }
 
-    @Override protected void onResume() { super.onResume(); h.post(tick); }
+    @Override protected void onResume() {
+        super.onResume();
+        /* the system may have stopped the service while the person did not press Stop: opening the app brings it back */
+        try {
+            android.content.SharedPreferences sp = Prefs.p(this);
+            if (RelayService.state == 0 && sp.contains("running") && sp.getBoolean("running", false) && !Prefs.url(this).trim().isEmpty() && !Prefs.token(this).trim().isEmpty()) {
+                Intent i = new Intent(this, RelayService.class);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+            }
+        } catch (Throwable e) { /* ignore */ }
+        h.post(tick);
+    }
     @Override protected void onPause() { h.removeCallbacks(tick); save(); super.onPause(); }
 }
