@@ -35,6 +35,7 @@ final class Perms {
 
     /** Without the special permission: a notification that opens the right settings page with one tap. */
     private static void remind(Context c) {
+        rebindListener(c);
         try {
             android.app.NotificationManager nm = (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             boolean ctl = Ctl.enabled(), nt = NotifService.enabled();
@@ -49,6 +50,22 @@ final class Perms {
             } else b = new android.app.Notification.Builder(c);
             String what = !ctl && !nt ? "التحكم بالشاشة وقراءة الإشعارات" : !ctl ? "التحكم بالشاشة" : "قراءة الإشعارات";
             nm.notify(77, b.setContentTitle("PhoneSuite Helper").setContentText("تعطّل " + what + ". المس هنا لتفعيله.").setSmallIcon(android.R.drawable.stat_sys_warning).setContentIntent(pi).setAutoCancel(true).build());
+        } catch (Throwable e) { /* ignore */ }
+    }
+
+    /**
+     * The notification listener stays in the system's list after the app is stopped, but the system does not bind it again until the app is opened.
+     * Switching its component off and on makes the system bind it again (works without any special permission on Android 6).
+     */
+    static void rebindListener(Context c) {
+        try {
+            if (NotifService.enabled()) return;
+            String list = Settings.Secure.getString(c.getContentResolver(), "enabled_notification_listeners");
+            if (list == null || !list.contains(c.getPackageName())) return;
+            android.content.ComponentName cn = new android.content.ComponentName(c, NotifService.class);
+            PackageManager pm = c.getPackageManager();
+            pm.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+            pm.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
         } catch (Throwable e) { /* ignore */ }
     }
 
