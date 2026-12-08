@@ -93,6 +93,7 @@ public class RelayService extends Service {
         cid = Prefs.clientId(this);
         sess = Prefs.session(this);
         startForeground(1, notification("جارٍ الاتصال بالمرحّل…"));
+        watchNetwork();
         if (base.isEmpty() || token.isEmpty()) {
             state = 2;
             msg = "اكتب عنوان المرحّل والرمز ثم ابدأ الخدمة.";
@@ -125,6 +126,7 @@ public class RelayService extends Service {
     private android.content.BroadcastReceiver batRx;
 
     @Override public void onDestroy() {
+        if (netCb != null) { try { ((android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE)).unregisterNetworkCallback(netCb); } catch (Throwable e) { /* ignore */ } netCb = null; }
         if (batRx != null) { try { unregisterReceiver(batRx); } catch (Throwable e) { /* ignore */ } batRx = null; }
         running = false;
         state = 0;
@@ -194,8 +196,27 @@ public class RelayService extends Service {
         return (HttpURLConnection) u.openConnection();
     }
 
+    private volatile HttpURLConnection pollConn;
+    private volatile boolean netCut;
+    private android.net.ConnectivityManager.NetworkCallback netCb;
+
+    /** When the network changes (Wi-Fi lost, mobile data back), the waiting poll is on a dead connection: cut it so a new one starts at once instead of after its timeout. */
+    private void watchNetwork() {
+        if (netCb != null) return;
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            netCb = new android.net.ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(android.net.Network n) { cut(); }
+                @Override public void onLost(android.net.Network n) { cut(); }
+                private void cut() { netCut = true; final HttpURLConnection c = pollConn; if (c != null) new Thread(new Runnable() { public void run() { try { c.disconnect(); } catch (Throwable e) { /* ignore */ } } }).start(); }
+            };
+            cm.registerNetworkCallback(new android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), netCb);
+        } catch (Throwable e) { netCb = null; }
+    }
+
     private String postNow(String path, String body, int readMs) throws Exception {
         HttpURLConnection c = open(new URL(base + path + "?session=" + sess));
+        if (path.startsWith("/device/poll")) pollConn = c;
         if (c instanceof HttpsURLConnection) ((HttpsURLConnection) c).setSSLSocketFactory(Tls.get(this));
         try {
             c.setRequestMethod("POST");
@@ -229,7 +250,7 @@ public class RelayService extends Service {
         while (running && myGen == gen) {
             lastLoop = System.currentTimeMillis();
             try {
-                String r = post("/device/poll", pollBody, 40000);
+                String r = post("/device/poll", pollBody, 26000);
                 if (state != 1) { state = 1; msg = "متصل بالمرحّل."; }
                 fails = 0;
                 JSONArray cs = new JSONObject(r).optJSONArray("commands");
@@ -248,6 +269,7 @@ public class RelayService extends Service {
                 return;
             } catch (Throwable e) {
                 if (!running) return;
+                if (netCut) { netCut = false; pause(400); continue; }
                 state = 2;
                 msg = "تعذّر الاتصال بالمرحّل: " + e;
                 fails++;
