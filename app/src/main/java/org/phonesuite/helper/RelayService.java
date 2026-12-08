@@ -67,6 +67,11 @@ public class RelayService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (!running) {
+            long hb = Prefs.p(this).getLong("hb", 0), gap = hb == 0 ? 0 : (System.currentTimeMillis() - hb) / 1000;
+            String why = intent == null ? "أعاده النظام" : intent.getAction() != null ? "حارس التشغيل" : "فتح التطبيق أو بدء يدوي";
+            Rec.log(this, "بدأت خدمة المرحّل (" + why + ")" + (gap > 90 ? "، آخر نبضة قبل " + (gap >= 3600 ? gap / 3600 + " ساعة" : gap / 60 + " دقيقة") : ""));
+        }
         Prefs.p(this).edit().putBoolean("running", true).apply();
         Perms.ensure(this);
         BootReceiver.schedule(this);
@@ -126,6 +131,7 @@ public class RelayService extends Service {
     private android.content.BroadcastReceiver batRx;
 
     @Override public void onDestroy() {
+        Rec.log(this, "توقفت خدمة المرحّل (onDestroy)");
         if (netCb != null) { try { ((android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE)).unregisterNetworkCallback(netCb); } catch (Throwable e) { /* ignore */ } netCb = null; }
         if (batRx != null) { try { unregisterReceiver(batRx); } catch (Throwable e) { /* ignore */ } batRx = null; }
         running = false;
@@ -196,6 +202,7 @@ public class RelayService extends Service {
         return (HttpURLConnection) u.openConnection();
     }
 
+    private long lastHb = 0, downAt = 0;
     private volatile HttpURLConnection pollConn;
     private volatile boolean netCut;
     private android.net.ConnectivityManager.NetworkCallback netCb;
@@ -249,9 +256,10 @@ public class RelayService extends Service {
         String pollBody = "{\"role\":\"android\",\"client_id\":" + JSONObject.quote(cid) + ",\"name\":" + JSONObject.quote(deviceName()) + "}";
         while (running && myGen == gen) {
             lastLoop = System.currentTimeMillis();
+            if (lastLoop - lastHb > 60000) { lastHb = lastLoop; Prefs.p(this).edit().putLong("hb", lastLoop).apply(); }
             try {
                 String r = post("/device/poll", pollBody, 26000);
-                if (state != 1) { state = 1; msg = "متصل بالمرحّل."; }
+                if (state != 1) { state = 1; msg = "متصل بالمرحّل."; Rec.log(this, "اتصل بالمرحّل" + (downAt > 0 ? " بعد انقطاع " + (System.currentTimeMillis() - downAt) / 1000 + " ث" : "")); downAt = 0; }
                 fails = 0;
                 JSONArray cs = new JSONObject(r).optJSONArray("commands");
                 if (cs != null) for (int i = 0; i < cs.length(); i++) {
@@ -270,6 +278,7 @@ public class RelayService extends Service {
             } catch (Throwable e) {
                 if (!running) return;
                 if (netCut) { netCut = false; pause(400); continue; }
+                if (downAt == 0) { downAt = System.currentTimeMillis(); Rec.log(this, "انقطع الاتصال بالمرحّل: " + e); }
                 state = 2;
                 msg = "تعذّر الاتصال بالمرحّل: " + e;
                 fails++;
