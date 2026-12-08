@@ -158,8 +158,43 @@ public class RelayService extends Service {
         HttpErr(int c) { super("HTTP " + c); code = c; }
     }
 
-    private String post(String path, String body, int readMs) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(base + path + "?session=" + sess).openConnection();
+    /* A call that never comes back (name lookup stuck while mobile data is still waking up) must not freeze the loop: it runs on its own thread and is given up on after a deadline. */
+    private String post(final String path, final String body, final int readMs) throws Exception {
+        final String[] out = new String[1];
+        final Throwable[] err = new Throwable[1];
+        final boolean[] done = new boolean[1];
+        Thread t = new Thread(new Runnable() { public void run() {
+            try { out[0] = postNow(path, body, readMs); } catch (Throwable e) { err[0] = e; }
+            synchronized (done) { done[0] = true; done.notifyAll(); }
+        } }, "relay-http");
+        t.setDaemon(true);
+        t.start();
+        long end = System.currentTimeMillis() + readMs + 25000;
+        synchronized (done) {
+            while (!done[0]) {
+                long left = end - System.currentTimeMillis();
+                if (left <= 0) break;
+                done.wait(left);
+            }
+        }
+        if (!done[0]) { t.interrupt(); throw new java.io.IOException("انتهت مهلة الاتصال (الشبكة لم تردّ)"); }
+        if (err[0] instanceof Exception) throw (Exception) err[0];
+        if (err[0] != null) throw new Exception(err[0]);
+        return out[0];
+    }
+
+    /* connect through the network the system uses right now, not through one the process remembered (Wi-Fi that is gone, say) */
+    private HttpURLConnection open(URL u) throws Exception {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.Network n = cm.getActiveNetwork();
+            if (n != null) return (HttpURLConnection) n.openConnection(u);
+        } catch (Throwable e) { /* fall back to the normal way */ }
+        return (HttpURLConnection) u.openConnection();
+    }
+
+    private String postNow(String path, String body, int readMs) throws Exception {
+        HttpURLConnection c = open(new URL(base + path + "?session=" + sess));
         if (c instanceof HttpsURLConnection) ((HttpsURLConnection) c).setSSLSocketFactory(Tls.get(this));
         try {
             c.setRequestMethod("POST");
