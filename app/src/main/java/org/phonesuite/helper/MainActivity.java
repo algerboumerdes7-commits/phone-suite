@@ -265,6 +265,7 @@ public class MainActivity extends Activity {
         status.setText(s);
         perm.setText("صلاحية الملفات: " + (hasStorage() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية جهات الاتصال: " + (hasContacts() ? "ممنوحة" : "غير ممنوحة") + "\nصلاحية الرسائل والمكالمات: " + (hasMsgs() ? "ممنوحة" : "غير ممنوحة") + "\nقراءة الإشعارات: " + (NotifService.enabled() ? "مفعّلة" : "غير مفعّلة") + "\nكاميرا الهاتف: " + (Cam.isOpen() ? "يستخدمها التطبيق الآن" : "غير مستخدمة من التطبيق")
                 + "\nالتحكم بالشاشة: " + (Ctl.enabled() ? "مفعّل" : "غير مفعّل")
+                + "\nالتفعيل التلقائي للتحكم والإشعارات: " + (Perms.canWrite(this) ? "ممنوح" : "غير ممنوح (اطلب من Claude شرح الخطوة)")
                 + "\nالعمل في الخلفية: " + (ignoringBattery() ? "مسموح" : "غير مسموح")
                 + "\nآخر إشارة إقلاع من النظام: " + (Prefs.p(this).getLong("boot_at", 0) == 0 ? "لم تصل بعد" : new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date(Prefs.p(this).getLong("boot_at", 0))))
                 + "\nآخر إشارة وصلت من النظام: " + (Prefs.p(this).getLong("sig_at", 0) == 0 ? "لا شيء" : Prefs.p(this).getString("sig_act", "") + " — " + new java.text.SimpleDateFormat("HH:mm:ss").format(new java.util.Date(Prefs.p(this).getLong("sig_at", 0)))));
@@ -273,6 +274,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         /* the system may have stopped the service while the person did not press Stop: opening the app brings it back */
+        Perms.ensure(this);
         try {
             android.content.SharedPreferences sp = Prefs.p(this);
             if (RelayService.state == 0 && sp.contains("running") && sp.getBoolean("running", false) && !Prefs.url(this).trim().isEmpty() && !Prefs.token(this).trim().isEmpty()) {

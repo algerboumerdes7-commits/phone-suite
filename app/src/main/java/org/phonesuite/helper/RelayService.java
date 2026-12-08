@@ -68,6 +68,7 @@ public class RelayService extends Service {
             return START_NOT_STICKY;
         }
         Prefs.p(this).edit().putBoolean("running", true).apply();
+        Perms.ensure(this);
         BootReceiver.schedule(this);
         if (batRx == null) {
             batRx = new android.content.BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { Alerts.onBattery(c.getApplicationContext(), i); } };
