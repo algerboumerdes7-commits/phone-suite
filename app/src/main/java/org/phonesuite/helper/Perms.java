@@ -20,7 +20,7 @@ final class Perms {
 
     /** Switches both services back on if they were switched off; returns true if anything changed. */
     static boolean ensure(Context c) {
-        if (!canWrite(c)) return false;
+        if (!canWrite(c)) { remind(c); return false; }
         boolean ch = false;
         try {
             ContentResolver r = c.getContentResolver();
@@ -31,6 +31,25 @@ final class Perms {
         } catch (Throwable e) { /* ignore */ }
         if (ch) Rec.log(c, "أُعيد تفعيل التحكم بالشاشة وقراءة الإشعارات تلقائياً.");
         return ch;
+    }
+
+    /** Without the special permission: a notification that opens the right settings page with one tap. */
+    private static void remind(Context c) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            boolean ctl = Ctl.enabled(), nt = NotifService.enabled();
+            if (ctl && nt) { nm.cancel(77); return; }
+            if (!Prefs.p(c).getBoolean("running", true)) return;
+            android.content.Intent in = new android.content.Intent(ctl ? "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS" : Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, 77, in, android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+            android.app.Notification.Builder b;
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(new android.app.NotificationChannel("perm", "تنبيه الصلاحيات", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+                b = new android.app.Notification.Builder(c, "perm");
+            } else b = new android.app.Notification.Builder(c);
+            String what = !ctl && !nt ? "التحكم بالشاشة وقراءة الإشعارات" : !ctl ? "التحكم بالشاشة" : "قراءة الإشعارات";
+            nm.notify(77, b.setContentTitle("PhoneSuite Helper").setContentText("تعطّل " + what + ". المس هنا لتفعيله.").setSmallIcon(android.R.drawable.stat_sys_warning).setContentIntent(pi).setAutoCancel(true).build());
+        } catch (Throwable e) { /* ignore */ }
     }
 
     private static boolean add(ContentResolver r, String key, String comp) {
