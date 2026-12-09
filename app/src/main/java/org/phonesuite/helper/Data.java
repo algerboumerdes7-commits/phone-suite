@@ -60,6 +60,7 @@ final class Data {
             }
         });
         if (!done.await(15, java.util.concurrent.TimeUnit.SECONDS)) throw new Exception("انتهت مهلة الانتظار.");
+        if (out[1] instanceof RuntimeException) throw (RuntimeException) out[1];
         if (out[1] != null) throw new Exception((Throwable) out[1]);
         @SuppressWarnings("unchecked") T r = (T) out[0];
         return r;
@@ -361,7 +362,8 @@ final class Data {
             return ok;
         }
         java.io.InputStream in = new java.io.FileInputStream(from);
-        java.io.OutputStream out = new java.io.FileOutputStream(to);
+        java.io.OutputStream out;
+        try { out = new java.io.FileOutputStream(to); } catch (Throwable e) { in.close(); throw e; }
         try {
             byte[] b = new byte[65536];
             int n;

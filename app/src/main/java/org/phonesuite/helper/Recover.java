@@ -190,7 +190,7 @@ final class Recover {
 
     /** streaming JPEG carve: finds FFD8 .. FFD9 runs inside any file; the source is only read */
     private static void carve(File source) {
-        InputStream in = null; FileOutputStream out = null; File cur = null;
+        InputStream in = null; java.io.OutputStream out = null; File cur = null;
         boolean inside = false; long written = 0; int prev = -1;
         CRC32 crc = new CRC32();
         byte[] buf = new byte[65536];
@@ -205,7 +205,7 @@ final class Recover {
                     if (!inside) {
                         if (prev == 0xFF && v == 0xD8) {
                             cur = new File(dir, "c" + System.nanoTime() + ".jpg");
-                            out = new FileOutputStream(cur);
+                            out = new java.io.BufferedOutputStream(new FileOutputStream(cur), 65536);
                             out.write(0xFF); out.write(0xD8);
                             crc.reset(); crc.update(0xFF); crc.update(0xD8);
                             written = 2; inside = true; prev = -1;

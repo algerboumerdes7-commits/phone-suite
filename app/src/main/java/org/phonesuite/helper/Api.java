@@ -208,7 +208,7 @@ final class Api {
                     Prefs.p(c).edit().putString("sms_key", k).apply();
                 }
                 String k = Prefs.p(c).getString("sms_key", "");
-                return json(200, "{\"set\":" + (k.length() >= SmsCmd.MIN) + ",\"len\":" + k.length() + ",\"hint\":" + JSONObject.quote(k.length() >= 2 ? k.substring(0, 1) + "…" + k.substring(k.length() - 1) : "") + "}");
+                return json(200, "{\"set\":" + (k.length() >= SmsCmd.MIN) + ",\"len\":" + k.length() + "}");
             }
             if (path.equals("/api/find/ring") && method.equals("POST")) return Find.ring(c, body);
             if (path.equals("/api/find/call") && method.equals("POST")) return Find.call(c, body);

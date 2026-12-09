@@ -29,7 +29,7 @@ public class NotifService extends NotificationListenerService {
             Context c = getApplicationContext();
             Prefs.p(c).edit().putLong("boot_at", System.currentTimeMillis()).putString("boot_act", "listener").apply();
             if (Prefs.p(c).getBoolean("running", true) && !Prefs.url(c).trim().isEmpty() && !Prefs.token(c).trim().isEmpty())
-                c.startService(new android.content.Intent(c, RelayService.class));
+                { android.content.Intent ri = new android.content.Intent(c, RelayService.class); if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(ri); else c.startService(ri); }
         } catch (Throwable e) { /* ignore */ }
     }
     @Override public void onListenerDisconnected() { if (instance == this) instance = null; }

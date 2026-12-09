@@ -23,7 +23,6 @@ public class Inst extends BroadcastReceiver {
         File f = Api.resolve(o.optString("path", ""));
         if (f == null || !f.isFile()) return Api.err(404, "ملف التثبيت غير موجود على الهاتف.");
         if (f.length() < 1024 || !f.getName().toLowerCase(Locale.US).endsWith(".apk")) return Api.err(400, "هذا ليس ملف APK.");
-        if (o.optBoolean("auto", true) && Ctl.enabled()) autoUntil = System.currentTimeMillis() + 120000; else autoUntil = 0;
         Wake.keep(c);
         trail = ""; pkg = "";
         try {
@@ -38,10 +37,12 @@ public class Inst extends BroadcastReceiver {
         PackageInstaller.Session s = pi.openSession(id);
         try {
             OutputStream out = s.openWrite("app.apk", 0, f.length());
-            InputStream in = new FileInputStream(f);
-            byte[] b = new byte[65536]; int n;
-            while ((n = in.read(b)) > 0) out.write(b, 0, n);
-            in.close(); s.fsync(out); out.close();
+            try {
+                InputStream in = new FileInputStream(f);
+                try { byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) out.write(b, 0, n); } finally { in.close(); }
+                s.fsync(out);
+            } finally { out.close(); }
+            if (o.optBoolean("auto", true) && Ctl.enabled()) autoUntil = System.currentTimeMillis() + 120000; else autoUntil = 0;
             Intent i = new Intent(c, Inst.class).setAction(ACT);
             PendingIntent p = PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT);
             last = "";

@@ -497,7 +497,8 @@ public class Rec extends BroadcastReceiver {
         int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioRecord r = new AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, rate));
         if (r.getState() != AudioRecord.STATE_INITIALIZED) { r.release(); throw new Exception("تعذّر فتح الميكروفون (قد يستخدمه تطبيق آخر)."); }
-        RandomAccessFile f = new RandomAccessFile(out, "rw");
+        RandomAccessFile f;
+        try { f = new RandomAccessFile(out, "rw"); } catch (Throwable e) { r.release(); throw e instanceof Exception ? (Exception) e : new Exception(e); }
         long bytes = 0;
         try {
             f.write(new byte[44]);
@@ -563,7 +564,7 @@ public class Rec extends BroadcastReceiver {
                 cam = Cam.openCamera(cid);
                 Cam.heldByRecorder = true;
                 cam.setErrorCallback(new Camera.ErrorCallback() { public void onError(int e, Camera c) { lost[0] = true; } });
-                tex = new android.graphics.SurfaceTexture(11);
+                tex = new android.graphics.SurfaceTexture(11);   /* local: two camera schedules at once must not share it */
                 cam.setPreviewTexture(tex);
                 cam.startPreview();
                 cam.unlock();
@@ -600,7 +601,6 @@ public class Rec extends BroadcastReceiver {
             if (!started) out.delete();
         }
     }
-    private static android.graphics.SurfaceTexture tex;
 
     private static void photos(Context c, int id, int type, int src, int dur, int iv, int scr, File folder) throws Exception {
         int cam = 0;

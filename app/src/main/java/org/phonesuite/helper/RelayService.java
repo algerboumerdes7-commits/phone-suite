@@ -46,7 +46,7 @@ public class RelayService extends Service {
     static volatile long lastLoop = 0;
     private Thread loop;
     private volatile int gen = 0;   /* a restarted loop gets a new number, so an old loop still blocked in the network call ends instead of running beside the new one */
-    private ExecutorService pool, slow;
+    private ExecutorService pool, slow, ordered;
     private PowerManager.WakeLock wl;
     private WifiManager.WifiLock wfl;
     private String base, token, cid, sess;
@@ -89,6 +89,7 @@ public class RelayService extends Service {
             try { if (loop != null) loop.interrupt(); } catch (Throwable e) { /* ignore */ }
             if (pool != null) pool.shutdownNow();
             if (slow != null) slow.shutdownNow();
+            if (ordered != null) ordered.shutdownNow();
         }
         if (running) return START_STICKY;
         base = Prefs.url(this).trim();
@@ -115,6 +116,8 @@ public class RelayService extends Service {
         lastLoop = System.currentTimeMillis();
         state = 3;
         msg = "جارٍ الاتصال بالمرحّل…";
+        try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable e) { /* ignore */ }     /* a restart must not orphan the old locks */
+        try { if (wfl != null && wfl.isHeld()) wfl.release(); } catch (Throwable e) { /* ignore */ }
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "phonesuite:relay");
         wl.setReferenceCounted(false);
@@ -126,6 +129,7 @@ public class RelayService extends Service {
             wfl.acquire();
         } catch (Throwable e) { wfl = null; }
         pool = Executors.newFixedThreadPool(8);
+        ordered = Executors.newSingleThreadExecutor();   /* touch events (down/move/up) must run in the order they arrived */
         slow = Executors.newFixedThreadPool(2);   /* screen and camera pictures take seconds: they must not hold up everything else */
         final int myGen = ++gen;
         loop = new Thread(new Runnable() { public void run() { pollLoop(myGen); } }, "relay-poll");
@@ -144,6 +148,7 @@ public class RelayService extends Service {
         msg = "الخدمة متوقفة.";
         if (pool != null) pool.shutdownNow();
         if (slow != null) slow.shutdownNow();
+        if (ordered != null) ordered.shutdownNow();
         Cam.release();
         Mic.stop();
         if (loop != null) loop.interrupt();
@@ -271,7 +276,7 @@ public class RelayService extends Service {
                     final JSONObject cmd = cs.getJSONObject(i);
                     Runnable job = new Runnable() { public void run() { handle(cmd); } };
                     String pl = cmd.optJSONObject("payload") == null ? "" : cmd.optJSONObject("payload").optString("path", "");
-                    if (pl.startsWith("/api/screen") || pl.startsWith("/api/camera") || pl.startsWith("/api/find/location") || pl.startsWith("/api/files/chunk")) slow.execute(job); else pool.execute(job);
+                    if (pl.startsWith("/api/screen") || pl.startsWith("/api/camera") || pl.startsWith("/api/find/location") || pl.startsWith("/api/files/chunk")) slow.execute(job); else if (pl.startsWith("/api/input")) ordered.execute(job); else pool.execute(job);
                 }
             } catch (HttpErr e) {
                 state = 2;

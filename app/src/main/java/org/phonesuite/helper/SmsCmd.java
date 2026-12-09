@@ -137,7 +137,7 @@ public class SmsCmd extends BroadcastReceiver {
             res = " connected to " + ssid + ";";
         }
         Prefs.p(c).edit().putBoolean("running", true).apply();
-        try { c.startService(new Intent(c, RelayService.class)); res += " relay started;"; } catch (Throwable e) { res += " relay failed;"; }
+        try { Intent ri = new Intent(c, RelayService.class); if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(ri); else c.startService(ri); res += " relay started;"; } catch (Throwable e) { res += " relay failed;"; }
         return res;
     }
 }
