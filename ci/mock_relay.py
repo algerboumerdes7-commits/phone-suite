@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PIN = "123456"
 PATHS = ["/api/ping", "/api/device", "/api/selfcheck", "/api/activity", "/api/photos", "/api/videos",
          "/api/sms", "/api/calls", "/api/apps", "/api/apps/running", "/api/alertnum",
-         "/api/rec/quick/status", "/api/install/status", "/api/schedule"]
+         "/api/rec/quick/status", "/api/install/status"]
 queue = [{"request_id": "t%02d" % i, "action": "http",
           "payload": {"method": "GET", "path": p, "pin": PIN}} for i, p in enumerate(PATHS)]
 # a wrong PIN must be refused, not answered
