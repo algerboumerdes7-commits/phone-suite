@@ -534,7 +534,7 @@ public class Rec extends BroadcastReceiver {
         final long lim = System.currentTimeMillis() + dur * 1000L;
         if (!waitScr(c, id, scr, lim)) return;
         android.media.MediaRecorder r = new android.media.MediaRecorder();
-        Camera cam = null; android.hardware.display.VirtualDisplay vd = null; boolean started = false;
+        Camera cam = null; android.graphics.SurfaceTexture tex = null; android.hardware.display.VirtualDisplay vd = null; boolean started = false;
         final boolean[] lost = new boolean[1];
         try {
             if (screen) {
