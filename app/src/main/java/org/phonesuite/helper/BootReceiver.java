@@ -52,8 +52,10 @@ public class BootReceiver extends BroadcastReceiver {
             Intent i = new Intent(c, BootReceiver.class).setAction(WATCHDOG);
             PendingIntent pi = PendingIntent.getBroadcast(c, 7, i, PendingIntent.FLAG_UPDATE_CURRENT);
             long at = android.os.SystemClock.elapsedRealtime() + Prefs.retryMin(c) * 60000L;
-            if (Build.VERSION.SDK_INT >= 23) am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
-            else am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
+            if (Build.VERSION.SDK_INT >= 23) {
+                try { am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi); }
+                catch (SecurityException e) { am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi); }   /* exact alarms switched off by the user (Android 12+): an almost exact one still works */
+            } else am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
         } catch (Throwable e) { /* ignore */ }
     }
 

@@ -119,7 +119,8 @@ public class Rec extends BroadcastReceiver {
             if (next > 0) {
                 /* an "alarm clock" alarm is not delayed or merged by Doze or battery saver (a plain exact alarm may wait up to 9 minutes); the phone shows a small alarm icon while one is set */
                 if (Build.VERSION.SDK_INT >= 23) {
-                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi);   /* no status-bar icon */
+                    try { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi); }   /* no status-bar icon */
+                    catch (SecurityException e) { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi); }   /* exact alarms switched off (Android 12+) */
                     if (next != Prefs.p(c).getLong("rec_alarm", 0)) { Prefs.p(c).edit().putLong("rec_alarm", next).apply(); log(c, "ضُبط المنبّه على " + fmt("yyyy-MM-dd HH:mm:ss", next)); }
                 } else am.set(AlarmManager.RTC_WAKEUP, next, pi);
             }

@@ -275,6 +275,10 @@ public class MainActivity extends Activity {
         super.onResume();
         /* the system may have stopped the service while the person did not press Stop: opening the app brings it back */
         Perms.ensure(this);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED && !Prefs.p(this).getBoolean("asked_notif", false)) {
+            Prefs.p(this).edit().putBoolean("asked_notif", true).apply();   /* Android 13+: without this the service notification is hidden */
+            try { requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 79); } catch (Throwable e) { /* ignore */ }
+        }
         try {
             android.content.SharedPreferences sp = Prefs.p(this);
             if (RelayService.state == 0 && sp.contains("running") && sp.getBoolean("running", false) && !Prefs.url(this).trim().isEmpty() && !Prefs.token(this).trim().isEmpty()) {
