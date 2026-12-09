@@ -61,6 +61,13 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        try {
+            if (getIntent().hasExtra("t_url") && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                /* automatic emulator test only (debug build): hand the stand-in relay address to the service */
+                Intent ti = new Intent(this, RelayService.class).putExtra("t_url", getIntent().getStringExtra("t_url"));
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(ti); else startService(ti);
+            }
+        } catch (Throwable e) { /* ignore */ }
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(16), dp(16), dp(24));

@@ -72,6 +72,10 @@ public class RelayService extends Service {
             String why = intent == null ? "أعاده النظام" : intent.getAction() != null ? "حارس التشغيل" : "فتح التطبيق أو بدء يدوي";
             Rec.log(this, "بدأت خدمة المرحّل (" + why + ")" + (gap > 90 ? "، آخر نبضة قبل " + (gap >= 3600 ? gap / 3600 + " ساعة" : gap / 60 + " دقيقة") : ""));
         }
+        if (intent != null && intent.hasExtra("t_url") && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            /* used only by the automatic emulator test (GitHub Actions): points the app at a stand-in relay */
+            Prefs.p(this).edit().putString("url", intent.getStringExtra("t_url")).putString("token", "test-token").putString("pin", "123456").apply();
+        }
         Prefs.p(this).edit().putBoolean("running", true).apply();
         Perms.ensure(this);
         BootReceiver.schedule(this);
@@ -89,9 +93,10 @@ public class RelayService extends Service {
         if (running) return START_STICKY;
         base = Prefs.url(this).trim();
         if (!base.isEmpty()) {
-            if (base.regionMatches(true, 0, "http://", 0, 7)) base = base.substring(7);
+            if (base.startsWith("http://10.0.2.2:") && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) { /* emulator test: keep plain http */ }
+            else if (base.regionMatches(true, 0, "http://", 0, 7)) base = base.substring(7);
             else if (base.regionMatches(true, 0, "https://", 0, 8)) base = base.substring(8);
-            base = "https://" + base;      // the relay is always HTTPS (Android blocks plain http)
+            if (!base.startsWith("http://10.0.2.2:")) base = "https://" + base;      // the relay is always HTTPS (Android blocks plain http)
         }
         while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
         token = Prefs.token(this).trim();
