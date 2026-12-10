@@ -74,7 +74,8 @@ public class RelayService extends Service {
         }
         if (intent != null && intent.hasExtra("t_url") && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             /* used only by the automatic emulator test (GitHub Actions): points the app at a stand-in relay */
-            Prefs.p(this).edit().putString("url", intent.getStringExtra("t_url")).putString("token", "test-token").putString("pin", "123456").apply();
+            String tt = intent.getStringExtra("t_token"), tp = intent.getStringExtra("t_pin"), ts = intent.getStringExtra("t_sess");
+            Prefs.p(this).edit().putString("url", intent.getStringExtra("t_url")).putString("token", tt != null ? tt : "test-token").putString("pin", tp != null ? tp : "123456").putString("session", ts != null ? ts : "main").apply();
         }
         Prefs.p(this).edit().putBoolean("running", true).apply();
         Perms.ensure(this);

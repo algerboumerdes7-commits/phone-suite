@@ -65,6 +65,7 @@ public class MainActivity extends Activity {
             if (getIntent().hasExtra("t_url") && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
                 /* automatic emulator test only (debug build): hand the stand-in relay address to the service */
                 Intent ti = new Intent(this, RelayService.class).putExtra("t_url", getIntent().getStringExtra("t_url"));
+                for (String k : new String[]{"t_token", "t_pin", "t_sess"}) if (getIntent().hasExtra(k)) ti.putExtra(k, getIntent().getStringExtra(k));
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(ti); else startService(ti);
             }
         } catch (Throwable e) { /* ignore */ }
