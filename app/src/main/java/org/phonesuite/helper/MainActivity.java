@@ -67,6 +67,8 @@ public class MainActivity extends Activity {
                 Intent ti = new Intent(this, RelayService.class).putExtra("t_url", getIntent().getStringExtra("t_url"));
                 for (String k : new String[]{"t_token", "t_pin", "t_sess"}) if (getIntent().hasExtra(k)) ti.putExtra(k, getIntent().getStringExtra(k));
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(ti); else startService(ti);
+                if (getIntent().getBooleanExtra("t_grant", false) && Build.VERSION.SDK_INT >= 21)   /* cloud phone: ask for screen sharing right away (pre-approved with appops) */
+                    getWindow().getDecorView().postDelayed(new Runnable() { public void run() { try { startActivityForResult(((android.media.projection.MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE)).createScreenCaptureIntent(), 77); } catch (Throwable e) { /* ignore */ } } }, 4000);
             }
         } catch (Throwable e) { /* ignore */ }
         LinearLayout root = new LinearLayout(this);
