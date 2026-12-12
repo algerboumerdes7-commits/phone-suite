@@ -129,6 +129,8 @@ final class Api {
             if (path.equals("/api/call") && method.equals("POST")) return Msgs.dial(c, body);
             Matcher sm = SMSP.matcher(path);
             if (sm.matches()) return sm.group(2) == null ? Msgs.thread(c, Long.parseLong(sm.group(1))) : Msgs.markRead(c, Long.parseLong(sm.group(1)));
+            kotlin.Pair<Integer, String> rl = com.dropidea.rootlite.Bridge.handle(c, method, path);
+            if (rl != null) return json(rl.getFirst(), rl.getSecond());
             if (path.equals("/api/apps")) return Apps.list(c);
             if (path.equals("/api/apps/running")) return Apps.running(c);
             Matcher ap = APPP.matcher(path);
@@ -270,7 +272,7 @@ final class Api {
                 ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
                 ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
                 ",\"features\":{\"messages\":true,\"contacts\":true,\"calls\":true,\"music\":true,\"documents\":true," +
-                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"keepAwake\":false,\"sched\":true,\"bin\":false,\"cmd\":false,\"control\":true,\"power\":false,\"camera\":true,\"screen\":true,\"recover\":true,\"install\":true,\"find\":true,\"sched\":true}}";
+                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"rootlite\":true,\"keepAwake\":false,\"sched\":true,\"bin\":false,\"cmd\":false,\"control\":true,\"power\":false,\"camera\":true,\"screen\":true,\"recover\":true,\"install\":true,\"find\":true,\"sched\":true}}";
         return json(200, j);
     }
 
