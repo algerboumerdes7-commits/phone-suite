@@ -13,9 +13,10 @@ import org.json.JSONObject
 object Bridge {
     private val ACTION = Regex("^/api/rl/apps/([^/]+)/(disable|enable|remove|restore|force-stop|suspend|unsuspend|background-restrict|background-allow)$")
 
-    private fun reply(status: Int, vararg kv: Pair<String, Any?>): Pair<Int, String> {
+    private fun reply(status: Int, vararg kv: Any?): Pair<Int, String> {
         val o = JSONObject()
-        for ((k, v) in kv) o.put(k, v)
+        var i = 0
+        while (i + 1 < kv.size) { o.put(kv[i] as String, kv[i + 1]); i += 2 }
         return status to o.toString()
     }
 
