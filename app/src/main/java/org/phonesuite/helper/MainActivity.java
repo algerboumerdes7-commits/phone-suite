@@ -78,6 +78,11 @@ public class MainActivity extends Activity {
 
         root.addView(text("PhoneSuite Helper", 22, true));
         root.addView(text("يجعل هذا الهاتف يظهر في صفحة التحكم عبر المرحّل.", 14, false));
+        root.addView(button("RootLite: إدارة التطبيقات والخصوصية والأدوات", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, com.dropidea.rootlite.RootLiteActivity.class));
+            }
+        }));
 
         root.addView(text("عنوان المرحّل", 14, true));
         url = field("https://xxxx.workers.dev", Prefs.url(this), false);
