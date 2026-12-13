@@ -46,13 +46,27 @@ object Bridge {
         ready = true
     }
 
-    /** ينتظر اتصالًا جاريًا (مثلًا بانتظار موافقة نافذة USB) بدل أن يفشل فورًا. */
-    private fun needShell(): Pair<Int, String>? {
-        val deadline = System.currentTimeMillis() + 125_000
-        while (ConnState.busy && System.currentTimeMillis() < deadline) Thread.sleep(300)
-        if (ConnState.connected || runBlocking { Shell.connect() }) return null
-        return reason(503, "RootLite غير متصل بـ adb: " + ConnState.status)
+    /**
+     * يحاول الاتصال في خيط مستقل وينتظر [ms] فقط، كي لا يحجز خيطًا من خيوط المرحّل
+     * (عددها 8) أثناء انتظار موافقة نافذة USB فتتأخر بقية الطلبات.
+     */
+    private fun connectWithin(ms: Long): Boolean {
+        if (ConnState.connected) return true
+        val deadline = System.currentTimeMillis() + ms
+        if (!ConnState.busy) {
+            val t = Thread { runBlocking { Shell.connect() } }
+            t.isDaemon = true
+            t.start()
+            t.join(ms)
+        }
+        while (!ConnState.connected && ConnState.busy && System.currentTimeMillis() < deadline) Thread.sleep(200)
+        return ConnState.connected
     }
+
+    private fun needShell(): Pair<Int, String>? =
+        if (connectWithin(15_000)) null
+        else reason(503, if (ConnState.busy) "بانتظار موافقتك على نافذة «السماح بتصحيح USB» على الهاتف، ثم أعد المحاولة"
+            else "RootLite غير متصل بـ adb: " + ConnState.status)
 
     private fun query(q: String, key: String): String =
         q.split('&').firstOrNull { it.startsWith("$key=") }
@@ -78,12 +92,12 @@ object Bridge {
         val post = method == "POST"
         when {
             path == "/api/rl/status" && get -> {
-                if (!ConnState.connected && !ConnState.busy) runBlocking { Shell.connect() }
+                connectWithin(8_000)
                 return reply(200, "connected", ConnState.connected, "status", ConnState.status,
                     "port", ConnState.port, "sdk", Build.VERSION.SDK_INT)
             }
             path == "/api/rl/connect" && post -> {
-                val ok = runBlocking { Shell.connect() }
+                val ok = connectWithin(20_000)
                 return reply(if (ok) 200 else 503, "connected", ok, "status", ConnState.status, "reason", ConnState.status)
             }
             path == "/api/rl/apps" && get -> return apps(ctx)
