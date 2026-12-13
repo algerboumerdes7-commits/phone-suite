@@ -133,6 +133,10 @@ object Bridge {
                 val r = runBlocking { Shell.run(cmd) }
                 return reply(200, "code", r.code, "out", r.out, "err", r.err)
             }
+            path == "/api/rl/setup" && post -> {
+                needShell()?.let { return it }
+                return setup(ctx)
+            }
             path == "/api/rl/screen" && get -> {
                 needShell()?.let { return it }
                 return screen(ctx, query(q, "w").toIntOrNull() ?: 720, query(q, "q").toIntOrNull() ?: 60)
@@ -329,6 +333,73 @@ object Bridge {
         val r = runBlocking { Shell.run("wm density") }
         val phys = DisplayParse.density(r.out).first ?: return reason(500, "تعذّر قراءة الدقة")
         return result(runBlocking { Shell.summary("wm density " + DisplayCalc.scale(phys, percent)) })
+    }
+
+    private val COMPONENT = Regex("^[A-Za-z0-9_./:$,-]*$")
+
+    /** تهيئة التطبيق المضيف: كل الصلاحيات والاستثناءات التي يحتاجها، وتقرير بما نجح وما فشل. */
+    private fun setup(ctx: Context): Pair<Int, String> {
+        val pkg = ctx.packageName
+        val steps = JSONArray()
+        fun add(name: String, ok: Boolean, note: String = "") {
+            steps.put(JSONObject().put("name", name).put("ok", ok).put("note", note))
+        }
+        fun step(name: String, cmd: String) {
+            val r = runBlocking { Shell.summary(cmd) }
+            add(name, r.startsWith("✓"), if (r.startsWith("✓")) "" else r.removePrefix("✗").trim().take(160))
+        }
+
+        // 1) الصلاحيات الخطرة المعلنة في ملف التطبيق
+        val pm = ctx.packageManager
+        val requested = try {
+            pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions ?: emptyArray()
+        } catch (e: Exception) { emptyArray<String>() }
+        val dangerous = requested.filter {
+            try {
+                val lvl = pm.getPermissionInfo(it, 0).protectionLevel and android.content.pm.PermissionInfo.PROTECTION_MASK_BASE
+                lvl == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS
+            } catch (e: Exception) { false }
+        }.filter { Pkg.isSafePerm(it) }
+        val failed = ArrayList<String>()
+        for (p in dangerous) {
+            val r = runBlocking { Shell.summary("pm grant $pkg $p") }
+            if (!r.startsWith("✓")) failed.add(p.removePrefix("android.permission."))
+        }
+        add("الصلاحيات العادية (${dangerous.size - failed.size} من ${dangerous.size})", failed.isEmpty(),
+            if (failed.isEmpty()) "" else "تعذّر: " + failed.joinToString("، "))
+
+        // 2) صلاحية تعديل الإعدادات الآمنة (تلزم لتفعيل خدماته)
+        step("تعديل الإعدادات الآمنة", "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS")
+
+        // 3) الصلاحيات الخاصة عبر appops
+        for ((label, op) in listOf(
+            "الظهور فوق التطبيقات" to "SYSTEM_ALERT_WINDOW",
+            "تعديل إعدادات النظام" to "WRITE_SETTINGS",
+            "إحصاءات الاستعمال" to "GET_USAGE_STATS",
+            "عرض الشاشة (قد يرفضه النظام)" to "PROJECT_MEDIA",
+        )) {
+            if (Pkg.isSafeOp(op)) step(label, "appops set $pkg $op allow")
+        }
+
+        // 4) الاستثناء من توفير البطارية
+        step("استثناؤه من توفير البطارية", "dumpsys deviceidle whitelist +$pkg")
+
+        // 5) خدمة الوصول وقراءة الإشعارات
+        fun enableService(label: String, key: String, comp: String, extra: String?) {
+            val cur = runBlocking { Shell.run("settings get secure $key") }.out.trim()
+            val old = if (cur == "null") "" else cur
+            if (!COMPONENT.matches(old)) { add(label, false, "قيمة حالية غير متوقعة"); return }
+            if (old.split(':').contains(comp)) { add(label, true, "مفعّلة من قبل"); return }
+            val value = if (old.isEmpty()) comp else "$old:$comp"
+            val cmd = "settings put secure $key '$value'" + (extra?.let { " && $it" } ?: "")
+            step(label, cmd)
+        }
+        enableService("خدمة الوصول (للتحكم بالشاشة)", "enabled_accessibility_services",
+            "$pkg/$pkg.Ctl", "settings put secure accessibility_enabled 1")
+        enableService("قراءة الإشعارات", "enabled_notification_listeners", "$pkg/$pkg.NotifService", null)
+
+        val ok = (0 until steps.length()).count { steps.getJSONObject(it).getBoolean("ok") }
+        return reply(200, "steps", steps, "ok", ok, "total", steps.length())
     }
 
     private val screenLock = Any()
