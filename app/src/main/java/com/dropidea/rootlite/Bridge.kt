@@ -133,6 +133,14 @@ object Bridge {
                 val r = runBlocking { Shell.run(cmd) }
                 return reply(200, "code", r.code, "out", r.out, "err", r.err)
             }
+            path == "/api/rl/guard" && get -> {
+                needShell()?.let { return it }
+                return reply(200, "on", guardOn())
+            }
+            path == "/api/rl/guard" && post -> {
+                needShell()?.let { return it }
+                return setGuard(b.optBoolean("on"))
+            }
             path == "/api/rl/setup" && post -> {
                 needShell()?.let { return it }
                 return setup(ctx)
@@ -333,6 +341,44 @@ object Bridge {
         val r = runBlocking { Shell.run("wm density") }
         val phys = DisplayParse.density(r.out).first ?: return reason(500, "تعذّر قراءة الدقة")
         return result(runBlocking { Shell.summary("wm density " + DisplayCalc.scale(phys, percent)) })
+    }
+
+    private const val GUARD_DIR = "/data/local/tmp"
+    private const val GUARD_SH = "$GUARD_DIR/rl_guard.sh"
+    private const val GUARD_PID = "$GUARD_DIR/rl_guard.pid"
+
+    /**
+     * سكربت يعمل خارج التطبيق بصلاحيات shell: كل دقيقة، إن لم تكن عملية التطبيق موجودة
+     * يرسل إشارة WATCHDOG الموجودة أصلًا في BootReceiver فتعيد تشغيل المرحّل.
+     * بلا علامات اقتباس مفردة لأن Shell.writeFile يضعها داخل echo.
+     */
+    private val GUARD_SCRIPT = """
+        trap "" HUP
+        echo ${'$'}${'$'} > $GUARD_PID
+        while true; do
+        if ! ps | grep -q "[o]rg.phonesuite.helper"; then
+        am broadcast -a org.phonesuite.helper.WATCHDOG -n org.phonesuite.helper/.BootReceiver > /dev/null 2>&1
+        fi
+        sleep 60
+        done
+    """.trimIndent()
+
+    private fun guardOn(): Boolean {
+        val r = runBlocking { Shell.run("[ -f $GUARD_PID ] && kill -0 ${'$'}(cat $GUARD_PID) 2>/dev/null && echo ON || echo OFF") }
+        return r.out.contains("ON") && !r.out.contains("OFF")
+    }
+
+    private fun setGuard(on: Boolean): Pair<Int, String> {
+        runBlocking { Shell.run("[ -f $GUARD_PID ] && kill ${'$'}(cat $GUARD_PID) 2>/dev/null; rm -f $GUARD_PID") }
+        if (!on) return reply(200, "on", false, "message", "✓ أُوقف الحارس")
+        val w = runBlocking { Shell.writeFile(GUARD_SH, GUARD_SCRIPT.replace("\n", "\n")) }
+        if (!w.startsWith("✓")) return reason(500, w)
+        runBlocking { Shell.run("(sh $GUARD_SH </dev/null >/dev/null 2>&1 &)") }
+        Thread.sleep(1500)
+        val now = guardOn()
+        return reply(if (now) 200 else 500, "on", now,
+            "message", if (now) "✓ يعمل الحارس: يتفقد التطبيق كل دقيقة" else "✗ تعذّر تشغيل الحارس",
+            "reason", if (now) "" else "تعذّر تشغيل الحارس")
     }
 
     private val COMPONENT = Regex("^[A-Za-z0-9_./:$,-]*$")
