@@ -65,9 +65,11 @@ object Bridge {
         val get = method == "GET"
         val post = method == "POST"
         when {
-            path == "/api/rl/status" && get ->
+            path == "/api/rl/status" && get -> {
+                if (!ConnState.connected && !ConnState.busy) runBlocking { Shell.connect() }
                 return reply(200, "connected", ConnState.connected, "status", ConnState.status,
                     "port", ConnState.port, "sdk", Build.VERSION.SDK_INT)
+            }
             path == "/api/rl/connect" && post -> {
                 val ok = runBlocking { Shell.connect() }
                 return reply(if (ok) 200 else 503, "connected", ok, "status", ConnState.status, "reason", ConnState.status)
