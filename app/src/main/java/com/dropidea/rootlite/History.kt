@@ -3,18 +3,15 @@ package com.dropidea.rootlite
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 
 /** يحفظ ما عطّلته أو حذفته، وسجلًا بالعمليات، ليمكن استعادته لاحقًا. */
 object History {
     private var ctx: Context? = null
     private var prefs: SharedPreferences? = null
 
-    var changes by mutableStateOf<List<Change>>(emptyList())
+    @Volatile var changes: List<Change> = emptyList()
         private set
-    var log by mutableStateOf<List<LogEntry>>(emptyList())
+    @Volatile var log: List<LogEntry> = emptyList()
         private set
 
     fun init(c: Context) {

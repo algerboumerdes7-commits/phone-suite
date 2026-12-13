@@ -36,11 +36,23 @@ object Bridge {
         return reply(if (ok) 200 else 500, "ok", ok, "message", r, "reason", r)
     }
 
-    private fun ensure(ctx: Context) { Shell.init(ctx); History.init(ctx) }
+    @Volatile private var ready = false
 
-    private fun needShell(): Pair<Int, String>? =
-        if (ConnState.connected || runBlocking { Shell.connect() }) null
-        else reason(503, "RootLite غير متصل بـ adb: " + ConnState.status)
+    @Synchronized
+    private fun ensure(ctx: Context) {
+        if (ready) return
+        Shell.init(ctx)
+        History.init(ctx)
+        ready = true
+    }
+
+    /** ينتظر اتصالًا جاريًا (مثلًا بانتظار موافقة نافذة USB) بدل أن يفشل فورًا. */
+    private fun needShell(): Pair<Int, String>? {
+        val deadline = System.currentTimeMillis() + 125_000
+        while (ConnState.busy && System.currentTimeMillis() < deadline) Thread.sleep(300)
+        if (ConnState.connected || runBlocking { Shell.connect() }) return null
+        return reason(503, "RootLite غير متصل بـ adb: " + ConnState.status)
+    }
 
     private fun query(q: String, key: String): String =
         q.split('&').firstOrNull { it.startsWith("$key=") }

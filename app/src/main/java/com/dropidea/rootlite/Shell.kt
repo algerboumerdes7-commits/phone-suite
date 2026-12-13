@@ -1,9 +1,6 @@
 package com.dropidea.rootlite
 
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -17,10 +14,10 @@ data class ShellResult(val code: Int, val out: String, val err: String) {
 
 /** حالة الاتصال التي تراقبها الواجهة. */
 object ConnState {
-    var connected by mutableStateOf(false)
-    var busy by mutableStateOf(false)
-    var status by mutableStateOf("غير متصل")
-    var port by mutableStateOf(5555)
+    @Volatile var connected = false
+    @Volatile var busy = false
+    @Volatile var status = "غير متصل"
+    @Volatile var port = 5555
 }
 
 /** ينفّذ أوامر بصلاحيات shell عبر عميل ADB المدمج، صامتًا وفي الخلفية. */

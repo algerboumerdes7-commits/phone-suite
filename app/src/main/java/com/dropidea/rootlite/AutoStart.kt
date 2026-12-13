@@ -1,4 +1,3 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
 
 package com.dropidea.rootlite
 
@@ -7,32 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -118,108 +91,3 @@ object AutoStartRepo {
     }
 }
 
-@Composable
-fun AutoStartScreen() {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var apps by remember { mutableStateOf<List<AutoStartApp>?>(null) }
-    var query by remember { mutableStateOf("") }
-    var showSystem by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var confirmAll by remember { mutableStateOf(false) }
-
-    fun reload() {
-        scope.launch { apps = withContext(Dispatchers.IO) { AutoStartRepo.scan(ctx) } }
-    }
-    LaunchedEffect(Unit) { reload() }
-
-    val shown = (apps ?: emptyList()).filter { a ->
-        (showSystem || !a.system) &&
-            (query.isBlank() || a.label.contains(query, true) || a.pkg.contains(query, true))
-    }
-    val toBlock = shown.filter { it.allowed && !AppRepo.isProtected(ctx, it.pkg) }
-
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        Text(
-            "تطبيقات تشتغل وحدها عند إقلاع الهاتف وتبطئه. أوقف ما لا تحتاجه؛ قد تتأخر إشعارات بعض التطبيقات.",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-        OutlinedTextField(
-            value = query, onValueChange = { query = it },
-            label = { Text("بحث") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("عرض تطبيقات النظام", Modifier.padding(top = 12.dp))
-            Switch(checked = showSystem, onCheckedChange = { showSystem = it })
-        }
-        if (apps == null) Text("جارٍ الفحص...", style = MaterialTheme.typography.bodySmall)
-        Button(
-            enabled = !busy && toBlock.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth(),
-            onClick = { confirmAll = true }
-        ) { Text("منع التشغيل التلقائي لكل المعروض (${toBlock.size})") }
-        if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall)
-
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(shown, key = { it.pkg }) { a ->
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    AppIcon(a.pkg)
-                    Column(Modifier.weight(1f)) {
-                        Text(a.label, style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            a.pkg + "  (" + a.enabledCount + "/" + a.receivers.size + ")",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    Switch(
-                        checked = a.allowed,
-                        enabled = !busy,
-                        onCheckedChange = { on ->
-                            scope.launch {
-                                busy = true
-                                msg = if (AppRepo.isProtected(ctx, a.pkg)) {
-                                    "✗ حزمة حساسة، تم منع الإجراء"
-                                } else {
-                                    a.label + ": " + AutoStartRepo.setAllowed(a, on)
-                                }
-                                busy = false
-                                reload()
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
-
-    if (confirmAll) {
-        AlertDialog(
-            onDismissRequest = { confirmAll = false },
-            title = { Text("منع التشغيل التلقائي") },
-            text = { Text("سيُمنع ${toBlock.size} تطبيقًا من العمل عند إقلاع الهاتف. يمكنك السماح لأي منها لاحقًا من هذه الشاشة.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmAll = false
-                    scope.launch {
-                        busy = true
-                        var ok = 0
-                        var fail = 0
-                        for (a in toBlock) {
-                            if (AutoStartRepo.setAllowed(a, false).startsWith("✓")) ok++ else fail++
-                        }
-                        msg = "مُنع $ok" + if (fail > 0) "، وتعذّر $fail" else ""
-                        busy = false
-                        reload()
-                    }
-                }) { Text("منع") }
-            },
-            dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("إلغاء") } }
-        )
-    }
-}

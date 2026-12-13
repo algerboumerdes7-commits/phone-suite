@@ -44,7 +44,7 @@ object AppRepo {
         "com.android.permissioncontroller", "com.google.android.permissioncontroller",
         "com.android.inputmethod", "com.google.android.inputmethod",
         "com.google.android.gms", "com.google.android.gsf", "com.android.vending",
-        "moe.shizuku.privileged.api", "com.dropidea.rootlite"
+        "moe.shizuku.privileged.api", "com.dropidea.rootlite", "org.phonesuite.helper"
     )
 
     @Suppress("DEPRECATION")
