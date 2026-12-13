@@ -133,6 +133,10 @@ object Bridge {
                 val r = runBlocking { Shell.run(cmd) }
                 return reply(200, "code", r.code, "out", r.out, "err", r.err)
             }
+            path == "/api/rl/screen" && get -> {
+                needShell()?.let { return it }
+                return screen(ctx, query(q, "w").toIntOrNull() ?: 720, query(q, "q").toIntOrNull() ?: 60)
+            }
             path == "/api/rl/logcat" && get -> {
                 needShell()?.let { return it }
                 val r = runBlocking { Shell.run("logcat -d -v time -t 2000") }
@@ -325,6 +329,43 @@ object Bridge {
         val r = runBlocking { Shell.run("wm density") }
         val phys = DisplayParse.density(r.out).first ?: return reason(500, "تعذّر قراءة الدقة")
         return result(runBlocking { Shell.summary("wm density " + DisplayCalc.scale(phys, percent)) })
+    }
+
+    private val screenLock = Any()
+
+    /** يلتقط الشاشة بصلاحيات shell (بلا نافذة موافقة)، يصغّرها ويضغطها JPEG ويعيدها base64. */
+    private fun screen(ctx: Context, width: Int, quality: Int): Pair<Int, String> = synchronized(screenLock) {
+        val path = "/sdcard/RootLite/.live.png"
+        val r = runBlocking { Shell.run("mkdir -p /sdcard/RootLite && screencap -p $path") }
+        if (!r.ok) return reason(500, (r.err + r.out).trim().ifEmpty { "تعذّر التقاط الشاشة" })
+        var file = java.io.File(path)
+        if (!file.canRead()) {
+            // التطبيق لا يملك إذن قراءة التخزين: نمنحه عبر shell ثم نعيد المحاولة مرة
+            runBlocking { Shell.run("pm grant ${ctx.packageName} android.permission.READ_EXTERNAL_STORAGE") }
+            file = java.io.File(path)
+        }
+        if (!file.canRead()) return reason(500, "تعذّرت قراءة اللقطة من التخزين")
+        try {
+            val w = width.coerceIn(240, 1920)
+            val q = quality.coerceIn(20, 90)
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(path, bounds)
+            if (bounds.outWidth <= 0) return reason(500, "لقطة غير صالحة")
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= w) sample *= 2
+            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = android.graphics.BitmapFactory.decodeFile(path, opts) ?: return reason(500, "تعذّر فك اللقطة")
+            val scaled = if (bmp.width > w) {
+                android.graphics.Bitmap.createScaledBitmap(bmp, w, bmp.height * w / bmp.width, true)
+            } else bmp
+            val out = java.io.ByteArrayOutputStream()
+            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, out)
+            if (scaled !== bmp) scaled.recycle()
+            bmp.recycle()
+            return reply(200, "jpg", android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP))
+        } finally {
+            file.delete()
+        }
     }
 
     private fun saved(list: List<String>): Pair<Int, String> = 200 to JSONArray(list).toString()
