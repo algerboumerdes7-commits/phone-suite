@@ -55,12 +55,6 @@
         </activity>
 
         <activity
-            android:name="com.dropidea.rootlite.RootLiteActivity"
-            android:label="RootLite"
-            android:theme="@style/Theme.RootLite"
-            android:exported="false" />
-
-        <activity
             android:name=".ScanActivity"
             android:screenOrientation="portrait"
             android:exported="false" />

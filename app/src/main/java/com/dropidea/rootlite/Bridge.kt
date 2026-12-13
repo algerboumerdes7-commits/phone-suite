@@ -1,17 +1,26 @@
 package com.dropidea.rootlite
 
 import android.content.Context
+import android.os.Build
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * جسر بين صفحة الويب (عبر Api.java) وإمكانات RootLite.
- * كل الدوال حاجزة (blocking) لأن Api.handle يُستدعى من خيط شبكة وليس من الخيط الرئيسي.
- * تعيد [status, json].
+ * جسر بين صفحة الويب (عبر Api.java) وكل إمكانات RootLite.
+ * الدوال حاجزة لأن Api.handle يُستدعى من خيط شبكة. تعيد [status, json] أو null إن لم يكن العنوان لنا.
  */
 object Bridge {
-    private val ACTION = Regex("^/api/rl/apps/([^/]+)/(disable|enable|remove|restore|force-stop|suspend|unsuspend|background-restrict|background-allow)$")
+    private val ACTION = Regex(
+        "^/api/rl/apps/([^/]+)/(disable|enable|remove|restore|force-stop|suspend|unsuspend|" +
+            "background-restrict|background-allow|clear-data|net-block|net-allow|copy-apk)$"
+    )
+    private val SUB = Regex("^/api/rl/apps/([^/]+)/(info|permissions|permission|ops|op|doze)$")
+    /** إجراءات تُمنع على التطبيقات المحمية. */
+    private val GUARDED = setOf(
+        "disable", "remove", "force-stop", "suspend", "background-restrict",
+        "clear-data", "net-block"
+    )
 
     private fun reply(status: Int, vararg kv: Any?): Pair<Int, String> {
         val o = JSONObject()
@@ -20,28 +29,118 @@ object Bridge {
         return status to o.toString()
     }
 
+    private fun reason(status: Int, text: String) = reply(status, "reason", text)
+
+    private fun result(r: String): Pair<Int, String> {
+        val ok = r.startsWith("✓")
+        return reply(if (ok) 200 else 500, "ok", ok, "message", r, "reason", r)
+    }
+
     private fun ensure(ctx: Context) { Shell.init(ctx); History.init(ctx) }
 
+    private fun needShell(): Pair<Int, String>? =
+        if (ConnState.connected || runBlocking { Shell.connect() }) null
+        else reason(503, "RootLite غير متصل بـ adb: " + ConnState.status)
+
+    private fun query(q: String, key: String): String =
+        q.split('&').firstOrNull { it.startsWith("$key=") }
+            ?.substringAfter('=')?.let { java.net.URLDecoder.decode(it, "UTF-8") } ?: ""
+
+    private fun body(text: String): JSONObject = try { JSONObject(text.ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
+
     @JvmStatic
-    fun handle(ctx: Context, method: String, path: String): Pair<Int, String>? {
+    fun handle(ctx: Context, method: String, path: String, q: String, bodyText: String): Pair<Int, String>? {
         if (!path.startsWith("/api/rl/")) return null
         ensure(ctx)
-        if (path == "/api/rl/status" && method == "GET") return status()
-        if (path == "/api/rl/connect" && method == "POST") {
-            val ok = runBlocking { Shell.connect() }
-            return reply(if (ok) 200 else 503, "ok", ok, "status", ConnState.status, "reason", ConnState.status)
+        return try {
+            route(ctx, method, path, q, body(bodyText))
+        } catch (e: IllegalArgumentException) {
+            reason(400, e.message ?: "طلب غير صالح")
+        } catch (e: Exception) {
+            reason(500, e.javaClass.simpleName + ": " + (e.message ?: ""))
         }
-        if (path == "/api/rl/apps" && method == "GET") return apps(ctx)
+    }
+
+    private fun route(ctx: Context, method: String, path: String, q: String, b: JSONObject): Pair<Int, String> {
+        val get = method == "GET"
+        val post = method == "POST"
+        when {
+            path == "/api/rl/status" && get ->
+                return reply(200, "connected", ConnState.connected, "status", ConnState.status,
+                    "port", ConnState.port, "sdk", Build.VERSION.SDK_INT)
+            path == "/api/rl/connect" && post -> {
+                val ok = runBlocking { Shell.connect() }
+                return reply(if (ok) 200 else 503, "connected", ok, "status", ConnState.status, "reason", ConnState.status)
+            }
+            path == "/api/rl/apps" && get -> return apps(ctx)
+            path == "/api/rl/usage" && get -> return usage(ctx)
+            path == "/api/rl/usage/grant" && post -> return result(runBlocking { UsageRepo.grant(ctx) })
+            path == "/api/rl/privacy" && get -> return privacy(ctx)
+            path == "/api/rl/privacy/revoke" && post -> {
+                needShell()?.let { return it }
+                val pkg = b.optString("pkg")
+                guard(ctx, pkg)?.let { return it }
+                val perms = b.optJSONArray("perms") ?: JSONArray()
+                return result(runBlocking { PrivacyRepo.revoke(pkg, List(perms.length()) { perms.getString(it) }) })
+            }
+            path == "/api/rl/autostart" && get -> return autostart(ctx)
+            path == "/api/rl/autostart" && post -> {
+                needShell()?.let { return it }
+                val pkg = b.optString("pkg")
+                val app = AutoStartRepo.scan(ctx).firstOrNull { it.pkg == pkg } ?: return reason(404, "التطبيق غير موجود")
+                if (!b.optBoolean("allow")) guard(ctx, pkg)?.let { return it }
+                return result(runBlocking { AutoStartRepo.setAllowed(app, b.optBoolean("allow")) })
+            }
+            path == "/api/rl/history" && get -> return history()
+            path == "/api/rl/device" && get -> { needShell()?.let { return it }; return device() }
+            path == "/api/rl/display" && get -> { needShell()?.let { return it }; return display() }
+            path == "/api/rl/display" && post -> {
+                needShell()?.let { return it }
+                return setDisplay(b)
+            }
+            path == "/api/rl/shell" && post -> {
+                needShell()?.let { return it }
+                val cmd = b.optString("cmd").trim()
+                if (cmd.isEmpty()) return reason(400, "الأمر فارغ")
+                val r = runBlocking { Shell.run(cmd) }
+                return reply(200, "code", r.code, "out", r.out, "err", r.err)
+            }
+            path == "/api/rl/logcat" && get -> {
+                needShell()?.let { return it }
+                val r = runBlocking { Shell.run("logcat -d -v time -t 2000") }
+                val max = query(q, "max").toIntOrNull()?.coerceIn(10, 2000) ?: 300
+                return reply(200, "text", LogFilter.apply(r.out, query(q, "filter"), max))
+            }
+            path == "/api/rl/saved" && get -> return saved(SavedStore.load(ctx))
+            path == "/api/rl/saved" && post -> {
+                val cmd = b.optString("cmd").trim()
+                if (cmd.isEmpty()) return reason(400, "الأمر فارغ")
+                return saved(SavedStore.add(ctx, cmd))
+            }
+            path == "/api/rl/saved/remove" && post -> return saved(SavedStore.remove(ctx, b.optString("cmd")))
+        }
+
+        val sub = SUB.matchEntire(path)
+        if (sub != null) {
+            val pkg = java.net.URLDecoder.decode(sub.groupValues[1], "UTF-8")
+            if (!Pkg.isSafe(pkg)) return reason(400, "اسم حزمة غير صالح")
+            return appSub(ctx, method, pkg, sub.groupValues[2], b)
+        }
         val m = ACTION.matchEntire(path)
-        if (m != null && method == "POST") {
+        if (m != null && post) {
             val pkg = java.net.URLDecoder.decode(m.groupValues[1], "UTF-8")
             return act(ctx, pkg, m.groupValues[2])
         }
-        return reply(404, "reason", "عنوان RootLite غير معروف")
+        return reason(404, "عنوان RootLite غير معروف")
     }
 
-    private fun status(): Pair<Int, String> =
-        reply(200, "connected", ConnState.connected, "status", ConnState.status, "port", ConnState.port)
+    /** يمنع تعديل التطبيقات المحمية وRootLite نفسه. */
+    private fun guard(ctx: Context, pkg: String): Pair<Int, String>? {
+        if (!Pkg.isSafe(pkg)) return reason(400, "اسم حزمة غير صالح")
+        if (pkg == ctx.packageName || AppRepo.isProtected(ctx, pkg))
+            return reason(403, "تطبيق محمي: لا يُسمح بتعديله من هنا")
+        return null
+    }
 
     private fun apps(ctx: Context): Pair<Int, String> {
         val arr = JSONArray()
@@ -49,20 +148,21 @@ object Bridge {
             arr.put(JSONObject()
                 .put("pkg", a.pkg).put("name", a.label).put("system", a.system)
                 .put("enabled", a.enabled).put("installed", a.installed)
+                .put("bloat", a.pkg in AppRepo.BLOAT)
                 .put("protected", AppRepo.isProtected(ctx, a.pkg)))
         }
         return 200 to arr.toString()
     }
 
     private fun act(ctx: Context, pkg: String, action: String): Pair<Int, String> {
-        if (!Pkg.isSafe(pkg)) return reply(400, "reason", "اسم حزمة غير صالح")
-        val destructive = action != "enable" && action != "restore" && action != "unsuspend" &&
-            action != "background-allow"
-        if (destructive && (pkg == ctx.packageName || AppRepo.isProtected(ctx, pkg)))
-            return reply(403, "reason", "تطبيق محمي: لا يُسمح بتعديله من هنا")
-        if (!ConnState.connected && !runBlocking { Shell.connect() })
-            return reply(503, "reason", "RootLite غير متصل بـ adb: " + ConnState.status)
-        val r = runBlocking {
+        if (!Pkg.isSafe(pkg)) return reason(400, "اسم حزمة غير صالح")
+        if (action in GUARDED) guard(ctx, pkg)?.let { return it }
+        needShell()?.let { return it }
+        if (action == "copy-apk") {
+            val dir = AppDetailsRepo.load(ctx, pkg)?.sourceDir ?: return reason(404, "التطبيق غير موجود")
+            return result(runBlocking { AppDetailsRepo.copyApk(pkg, dir) })
+        }
+        return result(runBlocking {
             when (action) {
                 "disable" -> AppRepo.disable(pkg)
                 "enable" -> AppRepo.enable(pkg)
@@ -72,10 +172,132 @@ object Bridge {
                 "suspend" -> AppRepo.suspendApp(pkg)
                 "unsuspend" -> AppRepo.unsuspendApp(pkg)
                 "background-restrict" -> AppRepo.restrictBackground(pkg)
-                else -> AppRepo.allowBackground(pkg)
+                "background-allow" -> AppRepo.allowBackground(pkg)
+                "clear-data" -> AppRepo.clearData(pkg)
+                "net-block" -> AppRepo.blockNetwork(pkg)
+                else -> AppRepo.allowNetwork(pkg)
+            }
+        })
+    }
+
+    private fun appSub(ctx: Context, method: String, pkg: String, what: String, b: JSONObject): Pair<Int, String> {
+        val get = method == "GET"
+        when (what) {
+            "info" -> {
+                if (!get) return reason(405, "GET فقط")
+                val d = AppDetailsRepo.load(ctx, pkg) ?: return reason(404, "التطبيق غير موجود")
+                val tr = JSONArray()
+                for (t in d.trackers) tr.put(JSONObject().put("name", t.name).put("kind", t.kind))
+                return 200 to JSONObject()
+                    .put("versionName", d.versionName).put("versionCode", d.versionCode)
+                    .put("targetSdk", d.targetSdk).put("installed", d.installed).put("updated", d.updated)
+                    .put("installer", d.installer).put("size", d.sizeBytes)
+                    .put("requested", d.requested).put("granted", d.granted)
+                    .put("activities", d.activities).put("services", d.services)
+                    .put("receivers", d.receivers).put("providers", d.providers)
+                    .put("trackers", tr).toString()
+            }
+            "permissions" -> {
+                if (!get) return reason(405, "GET فقط")
+                val arr = JSONArray()
+                for (p in AppRepo.dangerousPermissions(ctx, pkg)) arr.put(JSONObject().put("name", p.name).put("granted", p.granted))
+                return 200 to arr.toString()
+            }
+            "permission" -> {
+                needShell()?.let { return it }
+                val perm = b.optString("perm")
+                val grant = b.optBoolean("grant")
+                if (!grant) guard(ctx, pkg)?.let { return it }
+                return result(runBlocking { if (grant) AppRepo.grant(pkg, perm) else AppRepo.revoke(pkg, perm) })
+            }
+            "ops" -> {
+                needShell()?.let { return it }
+                val (ops, err) = runBlocking { AppDetailsRepo.loadOps(pkg) }
+                if (err != null) return reason(500, err)
+                val arr = JSONArray()
+                for (o in ops) arr.put(JSONObject().put("name", o.name).put("mode", o.mode))
+                return 200 to arr.toString()
+            }
+            "op" -> {
+                needShell()?.let { return it }
+                return result(runBlocking { AppDetailsRepo.setOp(pkg, b.optString("op"), b.optString("mode")) })
+            }
+            else -> { // doze
+                needShell()?.let { return it }
+                if (get) return reply(200, "whitelisted", runBlocking { AppDetailsRepo.isDozeWhitelisted(pkg) })
+                return result(runBlocking { AppDetailsRepo.setDozeWhitelisted(pkg, b.optBoolean("on")) })
             }
         }
-        val ok = r.startsWith("✓")
-        return reply(if (ok) 200 else 500, "ok", ok, "message", r, "reason", r)
     }
+
+    private fun usage(ctx: Context): Pair<Int, String> {
+        val map = UsageRepo.scan(ctx) ?: return reply(200, "granted", false, "apps", JSONObject())
+        val now = System.currentTimeMillis()
+        val o = JSONObject()
+        for ((pkg, t) in map) o.put(pkg, UsageCalc.daysSince(t, now) ?: 0L)
+        return reply(200, "granted", true, "apps", o)
+    }
+
+    private fun privacy(ctx: Context): Pair<Int, String> {
+        val out = JSONArray()
+        val scan = PrivacyRepo.scanAll(ctx)
+        for (g in PermGroups.ALL) {
+            val apps = JSONArray()
+            for (a in scan[g.id] ?: emptyList()) {
+                apps.put(JSONObject().put("pkg", a.pkg).put("name", a.label).put("system", a.system)
+                    .put("perms", JSONArray(a.granted)))
+            }
+            out.put(JSONObject().put("id", g.id).put("title", g.title).put("apps", apps))
+        }
+        return 200 to out.toString()
+    }
+
+    private fun autostart(ctx: Context): Pair<Int, String> {
+        val arr = JSONArray()
+        for (a in AutoStartRepo.scan(ctx)) {
+            arr.put(JSONObject().put("pkg", a.pkg).put("name", a.label).put("system", a.system)
+                .put("allowed", a.allowed).put("receivers", a.receivers.size).put("enabled", a.enabledCount))
+        }
+        return 200 to arr.toString()
+    }
+
+    private fun history(): Pair<Int, String> {
+        val ch = JSONArray()
+        for (c in History.changes) ch.put(JSONObject().put("pkg", c.pkg).put("name", c.label).put("kind", c.kind.code))
+        val lg = JSONArray()
+        for (l in History.log) lg.put(JSONObject().put("time", l.time).put("action", l.action).put("pkg", l.pkg).put("name", l.label))
+        return reply(200, "changes", ch, "log", lg)
+    }
+
+    private fun device(): Pair<Int, String> {
+        val s = runBlocking { DeviceRepo.snapshot() }
+        if (s.error != null) return reason(500, s.error)
+        val procs = JSONArray()
+        for (p in s.procs) procs.put(JSONObject().put("name", p.name).put("pkg", p.pkg).put("kb", p.kb))
+        val o = JSONObject().put("storage", s.storage).put("procs", procs)
+        s.battery?.let {
+            o.put("battery", JSONObject().put("level", it.level).put("tempC", it.tempC)
+                .put("health", it.healthText).put("charging", it.charging))
+        }
+        s.mem?.let { o.put("mem", JSONObject().put("totalKb", it.totalKb).put("availableKb", it.availableKb)) }
+        return 200 to o.toString()
+    }
+
+    private fun display(): Pair<Int, String> {
+        val r = runBlocking { Shell.run("wm density") }
+        if (!r.ok) return reason(500, r.err.ifEmpty { r.out })
+        val (p, o) = DisplayParse.density(r.out)
+        return reply(200, "physical", p, "current", o ?: p)
+    }
+
+    private fun setDisplay(b: JSONObject): Pair<Int, String> {
+        if (b.optBoolean("reset")) return result(runBlocking { Shell.summary("wm density reset") })
+        val percent = b.optInt("percent", 0)
+        if (percent !in 50..200) return reason(400, "النسبة بين 50 و200")
+        val r = runBlocking { Shell.run("wm density") }
+        val phys = DisplayParse.density(r.out).first ?: return reason(500, "تعذّر قراءة الدقة")
+        return result(runBlocking { Shell.summary("wm density " + DisplayCalc.scale(phys, percent)) })
+    }
+
+    private fun saved(list: List<String>): Pair<Int, String> = 200 to JSONArray(list).toString()
 }

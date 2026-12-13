@@ -129,7 +129,7 @@ final class Api {
             if (path.equals("/api/call") && method.equals("POST")) return Msgs.dial(c, body);
             Matcher sm = SMSP.matcher(path);
             if (sm.matches()) return sm.group(2) == null ? Msgs.thread(c, Long.parseLong(sm.group(1))) : Msgs.markRead(c, Long.parseLong(sm.group(1)));
-            kotlin.Pair<Integer, String> rl = com.dropidea.rootlite.Bridge.handle(c, method, path);
+            kotlin.Pair<Integer, String> rl = com.dropidea.rootlite.Bridge.handle(c, method, path, q, body == null ? "" : body);
             if (rl != null) return json(rl.getFirst(), rl.getSecond());
             if (path.equals("/api/apps")) return Apps.list(c);
             if (path.equals("/api/apps/running")) return Apps.running(c);
