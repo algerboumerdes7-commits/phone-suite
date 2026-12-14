@@ -13,7 +13,7 @@ import java.util.zip.CRC32;
 final class Recover {
     private Recover() {}
 
-    static final class Item { int id; String name, src; long size; File file; boolean temp; }
+    static final class Item { int id, w, h; String name, src; long size, date; File file; boolean temp; }
 
     private static final List<Item> items = new ArrayList<Item>();
     private static final HashSet<String> seen = new HashSet<String>(), crcs = new HashSet<String>();
@@ -70,7 +70,8 @@ final class Recover {
                 if (!first) sb.append(',');
                 first = false;
                 sb.append("{\"id\":").append(it.id).append(",\"name\":").append(JSONObject.quote(it.name))
-                        .append(",\"size\":").append(it.size).append(",\"src\":").append(JSONObject.quote(it.src)).append('}');
+                        .append(",\"size\":").append(it.size).append(",\"src\":").append(JSONObject.quote(it.src))
+                        .append(",\"date\":").append(it.date).append(",\"w\":").append(it.w).append(",\"h\":").append(it.h).append('}');
             }
         }
         return Api.json(200, sb.append("],\"count\":").append(n).append('}').toString());
@@ -138,12 +139,12 @@ final class Recover {
             if (len < 8) continue;
             boolean img = isImageName(n);
             if (img) {
-                if (all || hinted || n.startsWith(".")) add(f, f.getName(), shortSrc(p), false);
+                if (all || hinted || n.startsWith(".")) add(f, f.getName(), shortSrc(p), false, f.lastModified());
                 continue;
             }
             if (len > MAX_FILE) continue;
             if (n.endsWith(".apk") || n.endsWith(".zip") || n.endsWith(".mp4") || n.endsWith(".3gp") || n.endsWith(".mkv") || n.endsWith(".mp3") || n.endsWith(".odex") || n.endsWith(".dex") || n.endsWith(".so")) continue;
-            if (detect(f)) { add(f, f.getName(), shortSrc(p), false); continue; }
+            if (detect(f)) { add(f, f.getName(), shortSrc(p), false, f.lastModified()); continue; }
             carve(f);
         }
     }
@@ -178,12 +179,18 @@ final class Recover {
         return o.outWidth > 0 && o.outHeight > 0;
     }
 
-    private static void add(File f, String name, String src, boolean temp) {
+    private static void add(File f, String name, String src, boolean temp, long date) {
         synchronized (items) {
             if (!temp && !seen.add(f.getAbsolutePath())) return;
             if (items.size() >= MAX_ITEMS) { if (temp) f.delete(); return; }
             Item it = new Item();
-            it.id = items.size(); it.name = name; it.src = src; it.size = f.length(); it.file = f; it.temp = temp;
+            it.id = items.size(); it.name = name; it.src = src; it.size = f.length(); it.file = f; it.temp = temp; it.date = date;
+            try {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+                if (o.outWidth > 0) { it.w = o.outWidth; it.h = o.outHeight; }
+            } catch (Throwable e) { /* size stays unknown */ }
             items.add(it);
         }
     }
@@ -220,7 +227,7 @@ final class Recover {
                                 String key = written + ":" + crc.getValue();
                                 synchronized (items) { keep = crcs.add(key); }
                             }
-                            if (keep && items.size() < MAX_ITEMS) add(cur, "Recovered_" + (items.size() + 1) + ".jpg", src, true); else cur.delete();
+                            if (keep && items.size() < MAX_ITEMS) add(cur, "Recovered_" + (items.size() + 1) + ".jpg", src, true, source.lastModified()); else cur.delete();
                             cur = null; inside = false; written = 0;
                         } else if (written > MAX_JPG) {
                             out.close(); out = null; cur.delete(); cur = null; inside = false; written = 0;
