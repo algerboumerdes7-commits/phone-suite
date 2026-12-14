@@ -50,7 +50,8 @@ object Bridge {
      * يحاول الاتصال في خيط مستقل وينتظر [ms] فقط، كي لا يحجز خيطًا من خيوط المرحّل
      * (عددها 8) أثناء انتظار موافقة نافذة USB فتتأخر بقية الطلبات.
      */
-    private fun connectWithin(ms: Long): Boolean {
+    @JvmStatic
+    fun connectWithin(ms: Long): Boolean {
         if (ConnState.connected) return true
         val deadline = System.currentTimeMillis() + ms
         if (!ConnState.busy) {

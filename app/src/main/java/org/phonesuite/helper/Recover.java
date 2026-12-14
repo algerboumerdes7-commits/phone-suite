@@ -19,7 +19,7 @@ final class Recover {
     private static final HashSet<String> seen = new HashSet<String>(), crcs = new HashSet<String>();
     private static volatile boolean running, cancel;
     private static volatile int scanned;
-    private static volatile String where = "";
+    private static volatile String where = "", note = "";
     private static Thread th;
     private static File dir;
 
@@ -31,9 +31,18 @@ final class Recover {
         final boolean all = body != null && body.length() > 2 && new JSONObject(body).optBoolean("all", false);
         dir = new File(c.getCacheDir(), "rec");
         wipe();
-        cancel = false; scanned = 0; running = true; where = "";
+        cancel = false; scanned = 0; running = true; where = ""; note = "";
         th = new Thread(new Runnable() { public void run() {
             try {
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    /* Android 11+ hides Android/data from apps: RootLite (adb shell user) copies the pictures found there */
+                    where = "تجهيز كاش التطبيقات عبر RootLite…";
+                    try {
+                        note = com.dropidea.rootlite.RecStage.run(c, new kotlin.jvm.functions.Function0<Boolean>() {
+                            public Boolean invoke() { return cancel; }
+                        });
+                    } catch (Throwable e) { note = "تعذّر تجهيز كاش التطبيقات: " + e.getMessage(); }
+                }
                 ArrayList<File> roots = new ArrayList<File>();
                 File p = Environment.getExternalStorageDirectory();
                 if (p != null && p.exists()) roots.add(p);
@@ -60,7 +69,7 @@ final class Recover {
 
     static Api.Res status(int since) throws Exception {
         StringBuilder sb = new StringBuilder("{\"running\":").append(running).append(",\"scanned\":").append(scanned)
-                .append(",\"where\":").append(JSONObject.quote(where)).append(",\"items\":[");
+                .append(",\"where\":").append(JSONObject.quote(where)).append(",\"note\":").append(JSONObject.quote(note)).append(",\"items\":[");
         int n;
         synchronized (items) {
             n = items.size();
@@ -134,6 +143,7 @@ final class Recover {
             if (!f.isFile() || !f.canRead()) continue;
             scanned++;
             String n = f.getName().toLowerCase(Locale.US);
+            if (n.endsWith(".part")) continue;
             if (n.contains("thumbdata")) { carve(f); continue; }
             long len = f.length();
             if (len < 8) continue;
@@ -151,7 +161,9 @@ final class Recover {
 
     private static String shortSrc(String p) {
         String r = Environment.getExternalStorageDirectory().getAbsolutePath();
-        return p.startsWith(r) ? p.substring(r.length()) + "/" : p + "/";
+        String rel = p.startsWith(r) ? p.substring(r.length()) : p;
+        if (rel.startsWith("/RootLite/.rec/")) rel = rel.substring("/RootLite/.rec".length()); /* copies made by RecStage keep their original path */
+        return rel + "/";
     }
 
     private static boolean isImageName(String n) {
