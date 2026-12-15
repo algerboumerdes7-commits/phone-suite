@@ -174,22 +174,6 @@ public class MainActivity extends Activity {
             public void onClick(View v) { Prefs.p(MainActivity.this).edit().putBoolean("running", false).apply(); BootReceiver.cancel(MainActivity.this); stopService(new Intent(MainActivity.this, RelayService.class)); }
         }));
 
-        final Button nb = button(Prefs.p(this).getBoolean("hide_notif", false) ? "إظهار إشعار الخدمة" : "إخفاء إشعار الخدمة", null);
-        nb.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                boolean hide = !Prefs.p(MainActivity.this).getBoolean("hide_notif", false);
-                Prefs.p(MainActivity.this).edit().putBoolean("hide_notif", hide).apply();
-                nb.setText(hide ? "إظهار إشعار الخدمة" : "إخفاء إشعار الخدمة");
-                if (Prefs.p(MainActivity.this).getBoolean("running", false)) {
-                    try { startService(new Intent(MainActivity.this, RelayService.class).setAction(RelayService.ACTION_NOTIF)); } catch (Throwable e) { /* applied at the next start */ }
-                }
-                Toast.makeText(MainActivity.this, hide
-                        ? (Build.VERSION.SDK_INT >= 26 ? "أُخفي الإشعار" : "خُفّض الإشعار لأدنى مستوى (أندرويد 7 وما قبله لا يخفيه كليًا)")
-                        : "أُظهر الإشعار", Toast.LENGTH_LONG).show();
-            }
-        });
-        root.addView(nb);
-
         perm = text("", 14, false);
         root.addView(perm);
         root.addView(button("منح الصلاحيات (الملفات والجهات والرسائل والكاميرا والميكروفون)", new View.OnClickListener() {
