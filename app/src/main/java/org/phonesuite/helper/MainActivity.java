@@ -23,7 +23,7 @@ import android.widget.Toast;
 
 /** One simple screen: relay address + token, the pairing PIN, start/stop, and the two Android permissions that matter. */
 public class MainActivity extends Activity {
-    private EditText url, token, session, smsKey;
+    private EditText url, token, session;
     private TextView status, pin, perm;
     private final Handler h = new Handler();
     private final Runnable tick = new Runnable() {
@@ -106,45 +106,6 @@ public class MainActivity extends Activity {
         root.addView(button("رمز اقتران جديد", new View.OnClickListener() {
             public void onClick(View v) { pin.setText(Prefs.newPin(MainActivity.this)); }
         }));
-
-        root.addView(text("كلمة سرية لأوامر الرسائل النصية (6 أحرف فأكثر، اتركها فارغة لتعطيلها)", 14, true));
-        smsKey = field("مثال: Ahmed2468", Prefs.p(this).getString("sms_key", ""), false);
-        root.addView(smsKey);
-        root.addView(text("إن ضاع الهاتف وبياناته معطلة فأرسل إليه رسالة نصية تبدأ بالكلمة: «الكلمة» وحدها تشغّل الواي فاي والخدمة وترنّ الهاتف، و«الكلمة wifi» تشغّل الواي فاي (وإن حُفظت شبكة أدناه فيبحث عنها ويتصل بها ويردّ عليك إن كان في نطاقها أم لا، ويطفئ الواي فاي إن لم يجدها)، ويمكن كتابة «الكلمة wifi اسم_الشبكة كلمة_سرها» بدل المحفوظة، و«الكلمة ring» ترنّ، و«الكلمة call» يتصل الهاتف بالرقم الذي أرسل الرسالة (أو «الكلمة call رقم» برقم آخر) ويشغّل مكبّر الصوت لتسمع ما حوله، و«الكلمة stop» توقف الرنين.", 12, false));
-        root.addView(button("حفظ الكلمة السرية", new View.OnClickListener() {
-            public void onClick(View v) {
-                String k = smsKey.getText().toString().trim();
-                if (k.length() != 0 && k.length() < SmsCmd.MIN) { android.widget.Toast.makeText(MainActivity.this, "الكلمة قصيرة: 6 أحرف على الأقل.", android.widget.Toast.LENGTH_LONG).show(); return; }
-                Prefs.p(MainActivity.this).edit().putString("sms_key", k).apply();
-                android.widget.Toast.makeText(MainActivity.this, k.length() == 0 ? "عُطّلت أوامر الرسائل." : "حُفظت الكلمة السرية.", android.widget.Toast.LENGTH_LONG).show();
-            }
-        }));
-
-        root.addView(text("رقم تُرسَل إليه التنبيهات (رقمك الآخر): عند تغيير شريحة الهاتف، وعند نزول البطارية إلى 5%", 14, true));
-        final EditText alertNum = field("مثال: 0555123456", Prefs.p(this).getString("alert_num", ""), false);
-        root.addView(alertNum);
-        root.addView(text("عند وضع شريحة أخرى في الهاتف يرسل إلى هذا الرقم رسالة برقم الشريحة الجديدة وموقع الهاتف. وعند نزول البطارية إلى 5% يرسل آخر موقع له. عند الحفظ تُعتبر الشريحة الحالية هي شريحتك. اتركه فارغاً للتعطيل. وأوامر الرسائل الجديدة: «الكلمة loc» يردّ برابط موقعه، و«الكلمة status» يردّ ببطاريته وشبكاته.", 12, false));
-        root.addView(button("حفظ رقم التنبيهات", new View.OnClickListener() {
-            public void onClick(View v) {
-                String n = alertNum.getText().toString().trim().replace(" ", "");
-                if (n.length() != 0 && !n.matches("\\+?[0-9]{3,20}")) { android.widget.Toast.makeText(MainActivity.this, "رقم غير صالح (أرقام فقط).", android.widget.Toast.LENGTH_LONG).show(); return; }
-                Prefs.p(MainActivity.this).edit().putString("alert_num", n).apply();
-                if (n.length() != 0) Alerts.baseline(MainActivity.this);
-                android.widget.Toast.makeText(MainActivity.this, n.length() == 0 ? "عُطّلت التنبيهات." : "حُفظ الرقم، وسُجّلت الشريحة الحالية.", android.widget.Toast.LENGTH_LONG).show();
-            }
-        }));
-
-        root.addView(text("شبكة الواي فاي للأمر wifi (اتركها فارغة لتشغيل الواي فاي فقط)", 14, true));
-        final EditText homeSsid = field("اسم الشبكة", Prefs.p(this).getString("home_ssid", ""), false);
-        final EditText homePass = field("كلمة سر الشبكة", Prefs.p(this).getString("home_pass", ""), false);
-        root.addView(homeSsid); root.addView(homePass);
-        root.addView(button("حفظ شبكة الواي فاي", new View.OnClickListener() {
-            public void onClick(View v) {
-                Prefs.p(MainActivity.this).edit().putString("home_ssid", homeSsid.getText().toString().trim()).putString("home_pass", homePass.getText().toString()).apply();
-                android.widget.Toast.makeText(MainActivity.this, "حُفظت شبكة الواي فاي.", android.widget.Toast.LENGTH_LONG).show();
-            }
-        }));
-
 
         root.addView(text("إعادة محاولة الاتصال تلقائياً إن انقطع، كل", 14, true));
         final int[] mins = {1, 2, 3, 5, 10, 15, 30};

@@ -226,6 +226,17 @@ final class Api {
                 String k = Prefs.p(c).getString("sms_key", "");
                 return json(200, "{\"set\":" + (k.length() >= SmsCmd.MIN) + ",\"len\":" + k.length() + "}");
             }
+            if (path.equals("/api/homewifi")) {
+                if (method.equals("POST")) {
+                    JSONObject o = new JSONObject(body);
+                    String ssid = o.optString("ssid", "").trim();
+                    if (ssid.length() > 64) return err(400, "اسم الشبكة طويل جداً.");
+                    String pass = o.optString("pass", "");
+                    if (pass.length() > 128) return err(400, "كلمة السر طويلة جداً.");
+                    Prefs.p(c).edit().putString("home_ssid", ssid).putString("home_pass", ssid.length() == 0 ? "" : pass).apply();
+                }
+                return json(200, new JSONObject().put("ssid", Prefs.p(c).getString("home_ssid", "")).put("hasPass", Prefs.p(c).getString("home_pass", "").length() > 0).toString());
+            }
             if (path.equals("/api/find/ring") && method.equals("POST")) return Find.ring(c, body);
             if (path.equals("/api/find/call") && method.equals("POST")) return Find.call(c, body);
             if (path.equals("/api/find/status")) return Find.state();
