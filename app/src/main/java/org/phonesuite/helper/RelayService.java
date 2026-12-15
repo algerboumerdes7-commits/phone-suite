@@ -36,7 +36,9 @@ import javax.net.ssl.HttpsURLConnection;
 public class RelayService extends Service {
     static final String ACTION_STOP = "org.phonesuite.helper.STOP";
     static final int CHUNK = 180000;
-    private static final String CHANNEL = "phonesuite";
+    private static final String CHANNEL = "phonesuite", CHANNEL_HIDDEN = "phonesuite_hidden";
+    static final String ACTION_NOTIF = "org.phonesuite.helper.NOTIF";
+    private String lastText = "جارٍ الاتصال بالمرحّل…";
 
     /** 0 stopped, 1 connected, 2 error, 3 connecting */
     static volatile int state = 0;
@@ -61,6 +63,12 @@ public class RelayService extends Service {
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_NOTIF.equals(intent.getAction())) {
+            /* the button in the app: show or hide the notification of a service that is already running */
+            if (!running) { stopSelf(); return START_NOT_STICKY; }
+            applyNotification();
+            return START_STICKY;
+        }
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             Prefs.p(this).edit().putBoolean("running", false).apply();
             BootReceiver.cancel(this);
@@ -104,7 +112,8 @@ public class RelayService extends Service {
         token = Prefs.token(this).trim();
         cid = Prefs.clientId(this);
         sess = Prefs.session(this);
-        startForeground(1, notification("جارٍ الاتصال بالمرحّل…"));
+        lastText = "جارٍ الاتصال بالمرحّل…";
+        startForeground(1, notification(lastText));
         watchNetwork();
         if (base.isEmpty() || token.isEmpty()) {
             state = 2;
@@ -158,15 +167,34 @@ public class RelayService extends Service {
         super.onDestroy();
     }
 
+    /** re-posts the foreground notification with the user's current choice (Prefs "hide_notif"); the service itself keeps running */
+    private void applyNotification() {
+        try {
+            stopForeground(true);
+            startForeground(1, notification(lastText));
+        } catch (Throwable e) {
+            try { startForeground(1, notification(lastText)); } catch (Throwable e2) { /* the service keeps its current state */ }
+        }
+    }
+
     private Notification notification(String text) {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
+        boolean hide = Prefs.p(this).getBoolean("hide_notif", false);
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(new NotificationChannel(CHANNEL, "PhoneSuite", NotificationManager.IMPORTANCE_LOW));
-            b = new Notification.Builder(this, CHANNEL);
+            if (hide) {
+                /* a channel that is switched off: the system does not show what is posted to it, and the service stays a foreground service */
+                nm.createNotificationChannel(new NotificationChannel(CHANNEL_HIDDEN, "PhoneSuite (مخفي)", NotificationManager.IMPORTANCE_NONE));
+            }
+            b = new Notification.Builder(this, hide ? CHANNEL_HIDDEN : CHANNEL);
         } else {
             b = new Notification.Builder(this);
+            if (hide) b.setPriority(Notification.PRIORITY_MIN);     /* Android 7 and older cannot hide it completely: lowest priority, no icon, no text */
+        }
+        if (hide && Build.VERSION.SDK_INT < 26) {
+            return b.setSmallIcon(R.drawable.ic_blank).setContentIntent(pi).setOngoing(true).build();
         }
         return b.setContentTitle("PhoneSuite Helper").setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_notify_sync).setContentIntent(pi).setOngoing(true).build();
