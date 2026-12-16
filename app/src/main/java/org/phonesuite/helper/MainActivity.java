@@ -25,6 +25,7 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
     private EditText url, token, session;
     private TextView status, pin, perm;
+    private SchedPanel sched;
     private final Handler h = new Handler();
     private final Runnable tick = new Runnable() {
         public void run() { refresh(); h.postDelayed(this, 1000); }
@@ -165,6 +166,9 @@ public class MainActivity extends Activity {
             public void onClick(View v) { allowBackground(); }
         }));
 
+        sched = new SchedPanel(this);
+        root.addView(sched.view());
+
         ScrollView sv = new ScrollView(this);
         sv.addView(root);
         setContentView(sv);
@@ -258,6 +262,7 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable e) { /* ignore */ }
         h.post(tick);
+        if (sched != null) sched.onResume();
     }
-    @Override protected void onPause() { h.removeCallbacks(tick); save(); super.onPause(); }
+    @Override protected void onPause() { if (sched != null) sched.onPause(); h.removeCallbacks(tick); save(); super.onPause(); }
 }
