@@ -38,8 +38,8 @@ final class SchedPanel {
     private final LinearLayout listBox;
     private final Spinner type;
     private final Button timeBtn, daysBtn, saveBtn, cancelBtn;
-    private final EditText dur, interval, name;
-    private final TextView formTitle, interLbl;
+    private final EditText dur, reps, interval, name;
+    private final TextView formTitle, interLbl, repsLbl;
 
     private int editId = 0, editSrc = 0, editScr = 0, editOn = 1, editDate = 0, hh = 8, mm = 0, days = 0;
     private boolean open = false;
@@ -77,9 +77,13 @@ final class SchedPanel {
         body.addView(timeBtn);
         daysBtn = btn("", new View.OnClickListener() { public void onClick(View v) { pickDays(); } });
         body.addView(daysBtn);
-        body.addView(label("المدة بالثواني", false));
+        body.addView(label("المدة بالثواني (لكل ملف)", false));
         dur = num("300");
         body.addView(dur);
+        repsLbl = label("عدد مرات التكرار (كل مرة ملف مستقل بنفس المدة)", false);
+        body.addView(repsLbl);
+        reps = num("1");
+        body.addView(reps);
         interLbl = label("الفاصل بين الصور بالثواني", false);
         body.addView(interLbl);
         interval = num("10");
@@ -149,6 +153,7 @@ final class SchedPanel {
         t.append(s.optString("name")).append("\n").append(TYPE_AR[typeIndex(s.optString("type"))]).append(" — ").append(s.optString("time"))
          .append(" — ").append(daysText(s.optInt("days"), s.optInt("date")));
         t.append("\n").append("المدة ").append(s.optInt("dur")).append(" ث");
+        if (s.optInt("reps", 1) > 1) t.append(" × ").append(s.optInt("reps")).append(" مرات");
         if (!on) t.append(" — متوقفة");
         else if (s.optString("next").length() > 0) t.append(" — التالي: ").append(s.optString("next"));
         if (running) t.append("\nتعمل الآن");
@@ -173,7 +178,7 @@ final class SchedPanel {
             JSONObject o = new JSONObject().put("id", s.getInt("id")).put("on", on ? 1 : 0).put("type", typeIndex(s.optString("type")))
                     .put("src", s.optInt("src")).put("scr", s.optInt("scr")).put("days", s.optInt("days"))
                     .put("hh", Integer.parseInt(tm[0])).put("mm", Integer.parseInt(tm[1])).put("dur", s.optInt("dur", 300))
-                    .put("interval", s.optInt("interval", 10)).put("date", s.optInt("date")).put("name", s.optString("name"));
+                    .put("interval", s.optInt("interval", 10)).put("reps", s.optInt("reps", 1)).put("date", s.optInt("date")).put("name", s.optString("name"));
             Api.Res r = Rec.save(act, o.toString());
             if (r.status != 200) toast(msg(r));
         } catch (Throwable e) { toast("تعذّر التغيير."); }
@@ -207,6 +212,7 @@ final class SchedPanel {
             days = s.optInt("days") & 127;
             type.setSelection(typeIndex(s.optString("type")));
             dur.setText("" + s.optInt("dur", 300));
+            reps.setText("" + Math.max(1, s.optInt("reps", 1)));
             interval.setText("" + s.optInt("interval", 10));
             name.setText(s.optString("name"));
             formTitle.setText("تعديل جدولة");
@@ -221,6 +227,7 @@ final class SchedPanel {
         editId = 0; editDate = 0; editSrc = 0; editScr = 0; editOn = 1; hh = 8; mm = 0; days = 0;
         type.setSelection(0);
         dur.setText("300");
+        reps.setText("1");
         interval.setText("10");
         name.setText("");
         formTitle.setText("جدولة جديدة");
@@ -232,6 +239,8 @@ final class SchedPanel {
 
     private void fixFields() {
         boolean photos = type.getSelectedItemPosition() == 1 || type.getSelectedItemPosition() == 2;
+        repsLbl.setVisibility(photos ? View.GONE : View.VISIBLE);
+        reps.setVisibility(photos ? View.GONE : View.VISIBLE);
         interLbl.setVisibility(photos ? View.VISIBLE : View.GONE);
         interval.setVisibility(photos ? View.VISIBLE : View.GONE);
     }
@@ -268,7 +277,7 @@ final class SchedPanel {
             int ty = type.getSelectedItemPosition();
             JSONObject o = new JSONObject().put("id", editId).put("on", editOn).put("type", ty).put("src", editSrc).put("scr", editScr)
                     .put("days", days).put("hh", hh).put("mm", mm).put("date", days == 0 ? editDate : 0)
-                    .put("dur", intOf(dur, 300)).put("interval", intOf(interval, 10)).put("name", name.getText().toString().trim());
+                    .put("dur", intOf(dur, 300)).put("reps", intOf(reps, 1)).put("interval", intOf(interval, 10)).put("name", name.getText().toString().trim());
             Api.Res r = Rec.save(act, o.toString());
             if (r.status != 200) { toast(msg(r)); return; }
             toast(editId == 0 ? "أُضيفت الجدولة." : "حُفظ التعديل.");

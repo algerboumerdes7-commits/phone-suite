@@ -145,7 +145,7 @@ public class Rec extends BroadcastReceiver {
             items.put(new JSONObject().put("id", id).put("on", s.optBoolean("on", true)).put("type", tn[Math.max(0, Math.min(4, s.optInt("type")))])
                     .put("src", s.optInt("src")).put("scr", s.optInt("scr")).put("mg", 100).put("sg", 100).put("nr", 0).put("agc", 0).put("rate", 22050).put("bits", 16)
                     .put("days", s.optInt("days")).put("time", String.format(Locale.US, "%02d:%02d", s.optInt("hh"), s.optInt("mm")))
-                    .put("dur", s.optInt("dur")).put("interval", s.optInt("interval")).put("date", s.optInt("date"))
+                    .put("dur", s.optInt("dur")).put("reps", Math.max(1, s.optInt("reps", 1))).put("interval", s.optInt("interval")).put("date", s.optInt("date"))
                     .put("running", st != null).put("elapsed", st == null ? 0 : (now - st) / 1000).put("next", nx > 0 ? fmt("yyyy-MM-dd HH:mm", nx) : "")
                     .put("name", s.optString("name")).put("err", er == null ? "" : er)
                     .put("ran_at", s.optLong("ran_at", 0) > 0 ? fmt("yyyy-MM-dd HH:mm:ss", s.optLong("ran_at")) : "").put("ran_delay", s.optLong("ran_delay", -1)).put("ran_msg", s.optString("ran_msg")));
@@ -219,6 +219,8 @@ public class Rec extends BroadcastReceiver {
         int id = o.optInt("id", 0), type = o.optInt("type", 0), days = o.optInt("days", 0) & 127, hh = o.optInt("hh", 0), mm = o.optInt("mm", 0);
         if (type < 0 || type > 4 || hh < 0 || hh > 23 || mm < 0 || mm > 59) return Api.err(400, "بيانات الجدولة غير صالحة.");
         int dur = Math.max(10, Math.min(type == 0 ? 86400 : type >= 3 ? 3600 : 604800, o.optInt("dur", 300))), iv = Math.max(2, Math.min(3600, o.optInt("interval", 10)));
+        int reps = Math.max(1, Math.min(99, o.optInt("reps", 1)));
+        if (type == 1 || type == 2) reps = 1;   /* photos already repeat by their interval */
         int date = o.optInt("date", 0), src = Math.max(0, Math.min(1, o.optInt("src", 0))), scr = Math.max(0, Math.min(2, o.optInt("scr", 0)));
         if (days == 0 && date < 20200101) {   /* one-time without a date: the next time the clock reaches it */
             Calendar k = Calendar.getInstance();
@@ -238,7 +240,7 @@ public class Rec extends BroadcastReceiver {
                 x = new JSONObject().put("id", nid); a.put(x);
                 Prefs.p(c).edit().putInt("sched_next", nid + 1).apply();
             }
-            x.put("on", o.optInt("on", 1) != 0).put("type", type).put("src", src).put("scr", scr).put("days", days).put("hh", hh).put("mm", mm).put("dur", dur).put("interval", iv).put("date", date).put("name", nm)
+            x.put("on", o.optInt("on", 1) != 0).put("type", type).put("src", src).put("scr", scr).put("days", days).put("hh", hh).put("mm", mm).put("dur", dur).put("interval", iv).put("reps", reps).put("date", date).put("name", nm)
                     .put("last", System.currentTimeMillis());   /* a time that has already passed does not start retroactively */
             store(c, a);
         }
@@ -429,18 +431,22 @@ public class Rec extends BroadcastReceiver {
         synchronized (running) { if (running.containsKey(id)) return false; running.put(id, System.currentTimeMillis()); stops.remove(id); errs.remove(id); }
         final JSONObject s = sc;
         final int dur = s.optInt("dur", 300);
+        final int reps = (s.optInt("type") == 1 || s.optInt("type") == 2) ? 1 : Math.max(1, Math.min(99, s.optInt("reps", 1)));
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
         final PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "phonesuite:sched");
-        wl.acquire(dur * 1000L + 60000L + (s.optInt("type") == 0 && CallRec.enabled(c) ? 4 * 3600000L : 0L));   /* an audio schedule may be kept alive by a call */
+        wl.acquire(dur * 1000L * reps + 60000L * reps + (s.optInt("type") == 0 && CallRec.enabled(c) ? 4 * 3600000L : 0L));   /* an audio schedule may be kept alive by a call */
         new Thread(new Runnable() { public void run() {
             final long began = System.currentTimeMillis();
             try {
                 markRun(c, id, s.optInt("days") == 0);
-                String stamp = fmt("yyyyMMdd_HHmmss", System.currentTimeMillis());
                 int t = s.optInt("type");
-                if (t == 0) audio(c, id, dur, s.optInt("scr"), new File(dir(), "s" + id + "_audio_" + stamp + ".wav"));
-                else if (t >= 3) video(c, id, t == 4, s.optInt("src"), s.optInt("q", 1), s.optInt("fps", 0), dur, s.optInt("scr"), new File(dir(), "s" + id + "_" + (t == 3 ? "video" : "screenvideo") + "_" + stamp + ".mp4"));
-                else photos(c, id, t, s.optInt("src"), dur, s.optInt("interval", 10), s.optInt("scr"), new File(dir(), "s" + id + "_" + (t == 1 ? "camera" : "screen") + "_" + stamp));
+                for (int p = 0; p < reps; p++) {
+                    if (p > 0) { if (stopped(id)) break; synchronized (running) { if (errs.containsKey(id)) break; } }   /* each piece is its own file; stop at the first problem */
+                    String stamp = fmt("yyyyMMdd_HHmmss", System.currentTimeMillis());
+                    if (t == 0) audio(c, id, dur, s.optInt("scr"), new File(dir(), "s" + id + "_audio_" + stamp + ".wav"));
+                    else if (t >= 3) video(c, id, t == 4, s.optInt("src"), s.optInt("q", 1), s.optInt("fps", 0), dur, s.optInt("scr"), new File(dir(), "s" + id + "_" + (t == 3 ? "video" : "screenvideo") + "_" + stamp + ".mp4"));
+                    else photos(c, id, t, s.optInt("src"), dur, s.optInt("interval", 10), s.optInt("scr"), new File(dir(), "s" + id + "_" + (t == 1 ? "camera" : "screen") + "_" + stamp));
+                }
             } catch (Throwable e) { setErr(id, e.getMessage() == null ? e.toString() : e.getMessage()); }
             finally {
                 String res; synchronized (running) { res = errs.get(id); }
