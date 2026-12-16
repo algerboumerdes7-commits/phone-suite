@@ -164,6 +164,7 @@ final class SchedPanel {
         r.addView(tv);
         LinearLayout b = new LinearLayout(act);
         b.setOrientation(LinearLayout.HORIZONTAL);
+        if (!running) b.addView(small("سجّل الآن", new View.OnClickListener() { public void onClick(View v) { runNow(id); } }));
         b.addView(small(on ? "إيقاف الجدولة" : "تفعيل", new View.OnClickListener() { public void onClick(View v) { setOn(s, !on); } }));
         b.addView(small("تعديل", new View.OnClickListener() { public void onClick(View v) { load(s); } }));
         if (running) b.addView(small("أوقف التشغيل", new View.OnClickListener() { public void onClick(View v) { stopRun(id); } }));
@@ -183,6 +184,15 @@ final class SchedPanel {
             if (r.status != 200) toast(msg(r));
         } catch (Throwable e) { toast("تعذّر التغيير."); }
         refresh();
+    }
+
+    /** start this schedule right now, with its own duration and repeat count */
+    private void runNow(int id) {
+        try {
+            Api.Res r = Rec.run(act, new JSONObject().put("id", id).toString());
+            toast(r.status == 200 ? "بدأ التسجيل الآن." : msg(r));
+        } catch (Throwable e) { toast("تعذّر البدء."); }
+        h.postDelayed(new Runnable() { public void run() { refresh(); } }, 1000);
     }
 
     private void stopRun(int id) {

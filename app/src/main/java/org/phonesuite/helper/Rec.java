@@ -438,7 +438,7 @@ public class Rec extends BroadcastReceiver {
         new Thread(new Runnable() { public void run() {
             final long began = System.currentTimeMillis();
             try {
-                markRun(c, id, s.optInt("days") == 0);
+                markRun(c, id, s.optInt("days") == 0 && planned > 0);   /* started by hand (planned = 0): a one-time schedule is not used up */
                 int t = s.optInt("type");
                 for (int p = 0; p < reps; p++) {
                     if (p > 0) { if (stopped(id)) break; synchronized (running) { if (errs.containsKey(id)) break; } }   /* each piece is its own file; stop at the first problem */
