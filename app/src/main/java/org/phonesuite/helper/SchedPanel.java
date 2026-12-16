@@ -36,7 +36,7 @@ final class SchedPanel {
     private final Button toggle;
     private final LinearLayout body;
     private final LinearLayout listBox;
-    private final Spinner type, cam;
+    private final Spinner type, cam, scrSp;
     private final Button timeBtn, daysBtn, saveBtn, cancelBtn;
     private final EditText dur, reps, interval, name;
     private final TextView formTitle, interLbl, repsLbl, camLbl;
@@ -78,6 +78,10 @@ final class SchedPanel {
         cam = new Spinner(a);
         cam.setAdapter(new ArrayAdapter<String>(a, android.R.layout.simple_spinner_dropdown_item, new String[]{"الكاميرا الخلفية", "الكاميرا الأمامية"}));
         body.addView(cam);
+        body.addView(label("حالة الشاشة", false));
+        scrSp = new Spinner(a);
+        scrSp.setAdapter(new ArrayAdapter<String>(a, android.R.layout.simple_spinner_dropdown_item, new String[]{"مهما كانت حالة الشاشة", "فقط والشاشة مقفلة", "فقط والشاشة مفعّلة"}));
+        body.addView(scrSp);
         timeBtn = btn("", new View.OnClickListener() { public void onClick(View v) { pickTime(); } });
         body.addView(timeBtn);
         daysBtn = btn("", new View.OnClickListener() { public void onClick(View v) { pickDays(); } });
@@ -161,6 +165,7 @@ final class SchedPanel {
         if (s.optInt("reps", 1) > 1) t.append(" × ").append(s.optInt("reps")).append(" مرات");
         if (!on) t.append(" — متوقفة");
         else if (s.optString("next").length() > 0) t.append(" — التالي: ").append(s.optString("next"));
+        if (s.optInt("scr") == 1) t.append(" — والشاشة مقفلة فقط"); else if (s.optInt("scr") == 2) t.append(" — والشاشة مفعّلة فقط");
         if (running) t.append("\nتعمل الآن");
         if (s.optString("err").length() > 0) t.append("\nخطأ: ").append(s.optString("err"));
         TextView tv = new TextView(act);
@@ -221,7 +226,7 @@ final class SchedPanel {
     private void load(JSONObject s) {
         try {
             editId = s.getInt("id");
-            editDate = s.optInt("date"); editSrc = s.optInt("src"); cam.setSelection(s.optInt("src") == 1 ? 1 : 0); editScr = s.optInt("scr"); editOn = s.optBoolean("on", true) ? 1 : 0;
+            editDate = s.optInt("date"); editSrc = s.optInt("src"); cam.setSelection(s.optInt("src") == 1 ? 1 : 0); editScr = s.optInt("scr"); scrSp.setSelection(Math.max(0, Math.min(2, editScr))); editOn = s.optBoolean("on", true) ? 1 : 0;
             String[] tm = s.optString("time", "08:00").split(":");
             hh = Integer.parseInt(tm[0]); mm = Integer.parseInt(tm[1]);
             days = s.optInt("days") & 127;
@@ -239,7 +244,7 @@ final class SchedPanel {
     }
 
     private void clearForm() {
-        editId = 0; editDate = 0; editSrc = 0; cam.setSelection(0); editScr = 0; editOn = 1; hh = 8; mm = 0; days = 0;
+        editId = 0; editDate = 0; editSrc = 0; cam.setSelection(0); editScr = 0; scrSp.setSelection(0); editOn = 1; hh = 8; mm = 0; days = 0;
         type.setSelection(0);
         dur.setText("300");
         reps.setText("1");
@@ -294,7 +299,7 @@ final class SchedPanel {
     private void save() {
         try {
             int ty = type.getSelectedItemPosition();
-            JSONObject o = new JSONObject().put("id", editId).put("on", editOn).put("type", ty).put("src", (ty == 1 || ty == 3) ? cam.getSelectedItemPosition() : editSrc).put("scr", editScr)
+            JSONObject o = new JSONObject().put("id", editId).put("on", editOn).put("type", ty).put("src", (ty == 1 || ty == 3) ? cam.getSelectedItemPosition() : editSrc).put("scr", scrSp.getSelectedItemPosition())
                     .put("days", days).put("hh", hh).put("mm", mm).put("date", days == 0 ? editDate : 0)
                     .put("dur", intOf(dur, 300)).put("reps", intOf(reps, 1)).put("interval", intOf(interval, 10)).put("name", name.getText().toString().trim());
             Api.Res r = Rec.save(act, o.toString());
