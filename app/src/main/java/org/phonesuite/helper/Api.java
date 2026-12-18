@@ -75,6 +75,17 @@ final class Api {
         } catch (Exception e) { return err(400, "طلب غير صالح"); }
     }
 
+    /** hides/shows the app's own launcher icon, via setComponentEnabledSetting (no adb/shell needed) */
+    static Res icon(Context c, String method, String body) {
+        try {
+            if (method.equals("POST")) {
+                boolean hide = new org.json.JSONObject(body == null || body.isEmpty() ? "{}" : body).optBoolean("hide", false);
+                RelayService.setIconHidden(c, hide);
+            }
+            return json(200, "{\"hide\":" + Prefs.p(c).getBoolean("hide_icon", false) + "}");
+        } catch (Exception e) { return err(400, "طلب غير صالح"); }
+    }
+
     static Res json(int st, String s) {
         try { return new Res(st, "application/json; charset=utf-8", s.getBytes("UTF-8")); }
         catch (Exception e) { return new Res(500, "text/plain", new byte[0]); }
@@ -200,6 +211,7 @@ final class Api {
             if (path.equals("/api/sched/limit")) return Rec.limit(c, method.equals("POST") ? body : "");
             if (path.equals("/api/sched/delete") && method.equals("POST")) return Rec.delete(c, body);
             if (path.equals("/api/notif")) return notif(c, method, body);
+            if (path.equals("/api/icon")) return icon(c, method, body);
             if (path.equals("/api/callrec")) return CallRec.api(c, method, body);
             if (path.equals("/api/rec/quick") && method.equals("POST")) return Rec.quick(c, body);
             if (path.equals("/api/rec/quick/status")) return Rec.quickStatus(intq(q, "screen", 0) == 1);
@@ -297,7 +309,7 @@ final class Api {
                 ",\"storage\":{\"total\":" + total + ",\"used\":" + used + "}" +
                 ",\"cats\":{\"photos\":" + photoBytes + ",\"videos\":" + videoBytes + ",\"apps\":0,\"other\":" + other + "}" +
                 ",\"features\":{\"messages\":true,\"contacts\":true,\"calls\":true,\"music\":true,\"documents\":true," +
-                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"rootlite\":true,\"notifHide\":true,\"keepAwake\":false,\"sched\":true,\"bin\":false,\"cmd\":false,\"control\":true,\"power\":false,\"camera\":true,\"screen\":true,\"recover\":true,\"install\":true,\"find\":true,\"sched\":true}}";
+                "\"notifications\":" + NotifService.enabled() + ",\"clipboard\":true,\"apps\":true,\"rootlite\":true,\"notifHide\":true,\"iconHide\":true,\"keepAwake\":false,\"sched\":true,\"bin\":false,\"cmd\":false,\"control\":true,\"power\":false,\"camera\":true,\"screen\":true,\"recover\":true,\"install\":true,\"find\":true,\"sched\":true}}";
         return json(200, j);
     }
 

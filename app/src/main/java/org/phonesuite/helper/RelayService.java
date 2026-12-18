@@ -5,8 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
@@ -38,6 +40,7 @@ public class RelayService extends Service {
     static final int CHUNK = 180000;
     private static final String CHANNEL = "phonesuite", CHANNEL_HIDDEN = "phonesuite_hidden";
     static final String ACTION_NOTIF = "org.phonesuite.helper.NOTIF";
+    static final String ACTION_ICON = "org.phonesuite.helper.ICON";
     private String lastText = "جارٍ الاتصال بالمرحّل…";
 
     /** 0 stopped, 1 connected, 2 error, 3 connecting */
@@ -67,6 +70,13 @@ public class RelayService extends Service {
             /* the button in the app: show or hide the notification of a service that is already running */
             if (!running) { stopSelf(); return START_NOT_STICKY; }
             applyNotification();
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_ICON.equals(intent.getAction())) {
+            /* called from the page or from the PC tool: the app itself disables/enables its own launcher icon, so no shell permission is needed */
+            boolean hide = intent.getBooleanExtra("hide", false);
+            setIconHidden(hide);
+            if (!running) { stopSelf(); return START_NOT_STICKY; }
             return START_STICKY;
         }
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
@@ -166,6 +176,18 @@ public class RelayService extends Service {
         try { if (wfl != null && wfl.isHeld()) wfl.release(); } catch (Throwable e) { /* ignore */ }
         super.onDestroy();
     }
+
+    /** the app disables/enables its own launcher icon; no shell permission is needed, because a package always owns its own components */
+    static void setIconHidden(Context c, boolean hide) {
+        try {
+            c.getPackageManager().setComponentEnabledSetting(
+                new ComponentName(c, MainActivity.class),
+                hide ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED : PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP);
+            Prefs.p(c).edit().putBoolean("hide_icon", hide).apply();
+        } catch (Throwable e) { /* best effort; the page/tool can retry */ }
+    }
+    private void setIconHidden(boolean hide) { setIconHidden(this, hide); }
 
     /** re-posts the foreground notification with the user's current choice (Prefs "hide_notif"); the service itself keeps running */
     private void applyNotification() {
