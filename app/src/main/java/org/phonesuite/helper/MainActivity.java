@@ -135,6 +135,18 @@ public class MainActivity extends Activity {
         root.addView(button("إيقاف الخدمة", new View.OnClickListener() {
             public void onClick(View v) { Prefs.p(MainActivity.this).edit().putBoolean("running", false).apply(); BootReceiver.cancel(MainActivity.this); stopService(new Intent(MainActivity.this, RelayService.class)); }
         }));
+        /* طريقة احتياطية لإرجاع الإشعار والأيقونة من داخل التطبيق نفسه، في حال تعذّر الوصول إلى الصفحة أو أداة الحاسوب؛ الإخفاء يبقى من الصفحة كما هو المعتاد */
+        root.addView(button("إظهار إشعار الخدمة", new View.OnClickListener() {
+            public void onClick(View v) {
+                Prefs.p(MainActivity.this).edit().putBoolean("hide_notif", false).apply();
+                try { startService(new Intent(MainActivity.this, RelayService.class).setAction(RelayService.ACTION_NOTIF)); } catch (Throwable e) { /* يُطبَّق عند بدء الخدمة التالي */ }
+            }
+        }));
+        root.addView(button("إظهار أيقونة التطبيق", new View.OnClickListener() {
+            public void onClick(View v) {
+                try { startService(new Intent(MainActivity.this, RelayService.class).setAction(RelayService.ACTION_ICON).putExtra("hide", false)); } catch (Throwable e) { /* يُطبَّق عند بدء الخدمة التالي */ }
+            }
+        }));
 
         perm = text("", 14, false);
         root.addView(perm);
