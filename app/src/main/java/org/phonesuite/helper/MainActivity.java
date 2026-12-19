@@ -136,20 +136,24 @@ public class MainActivity extends Activity {
         root.addView(button("إيقاف الخدمة", new View.OnClickListener() {
             public void onClick(View v) { Prefs.p(MainActivity.this).edit().putBoolean("running", false).apply(); BootReceiver.cancel(MainActivity.this); stopService(new Intent(MainActivity.this, RelayService.class)); }
         }));
-        /* خانتان مثل اللتين في الصفحة: محدَّدة = مخفي؛ طريقة ثانية للتحكم من داخل التطبيق نفسه.
-           الحالة الحقيقية مصدرها نفس تفضيلات التطبيق التي تقرأها/تكتبها الصفحة (hide_notif / hide_icon عبر Api.java)،
-           لذا لا يوجد "مصدران للحقيقة"؛ refresh() يزامن الخانتين دورياً مع هذه القيم دون إعادة إرسال الأمر. */
-        notifHide = new android.widget.CheckBox(this);
-        notifHide.setText("إخفاء إشعار الخدمة");
-        notifHide.setChecked(Prefs.p(this).getBoolean("hide_notif", false));
-        notifHide.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            public void onCheckedChanged(android.widget.CompoundButton c, boolean checked) {
-                if (Prefs.p(MainActivity.this).getBoolean("hide_notif", false) == checked) return;   /* تغيير من refresh()، وليس ضغطة من المستخدم */
-                Prefs.p(MainActivity.this).edit().putBoolean("hide_notif", checked).apply();
-                try { startService(new Intent(MainActivity.this, RelayService.class).setAction(RelayService.ACTION_NOTIF)); } catch (Throwable e) { /* يُطبَّق عند بدء الخدمة التالي */ }
-            }
-        });
-        root.addView(notifHide);
+        /* خانة الإشعار مثل التي في الصفحة، لكن فقط على أندرويد 8 فما فوق (SDK 26+): هناك "hide_notif" هو
+           المرجع الحقيقي الوحيد، تماماً كما تستعمله الصفحة. على أندرويد 6/7 (SDK أقل) تتحكم الصفحة بالإشعار
+           عبر appops مباشرة من خلال RootLite، وهذا المتغيّر لا يعكس تلك الحالة إطلاقاً — فخانة هنا كانت ستُظهر
+           شيئاً مختلفاً عن الصفحة دون أي خلل في المزامنة نفسها. لذلك لا نعرضها على هذه الإصدارات، وتبقى الصفحة
+           المرجع الوحيد للإشعار عليها كما كانت قبل هذا التغيير. */
+        if (Build.VERSION.SDK_INT >= 26) {
+            notifHide = new android.widget.CheckBox(this);
+            notifHide.setText("إخفاء إشعار الخدمة");
+            notifHide.setChecked(Prefs.p(this).getBoolean("hide_notif", false));
+            notifHide.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+                public void onCheckedChanged(android.widget.CompoundButton c, boolean checked) {
+                    if (Prefs.p(MainActivity.this).getBoolean("hide_notif", false) == checked) return;   /* تغيير من refresh()، وليس ضغطة من المستخدم */
+                    Prefs.p(MainActivity.this).edit().putBoolean("hide_notif", checked).apply();
+                    try { startService(new Intent(MainActivity.this, RelayService.class).setAction(RelayService.ACTION_NOTIF)); } catch (Throwable e) { /* يُطبَّق عند بدء الخدمة التالي */ }
+                }
+            });
+            root.addView(notifHide);
+        }
 
         iconHide = new android.widget.CheckBox(this);
         iconHide.setText("إخفاء أيقونة التطبيق");
@@ -257,8 +261,10 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         /* لو غيّرت الصفحة الحالة بينما التطبيق مفتوح، نطابق الخانتين معها دورياً */
-        boolean hn = Prefs.p(this).getBoolean("hide_notif", false);
-        if (notifHide.isChecked() != hn) notifHide.setChecked(hn);
+        if (notifHide != null) {
+            boolean hn = Prefs.p(this).getBoolean("hide_notif", false);
+            if (notifHide.isChecked() != hn) notifHide.setChecked(hn);
+        }
         boolean hi = Prefs.p(this).getBoolean("hide_icon", false);
         if (iconHide.isChecked() != hi) iconHide.setChecked(hi);
 
