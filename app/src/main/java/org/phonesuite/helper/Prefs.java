@@ -23,13 +23,16 @@ final class Prefs {
     static String token(Context c) { return p(c).getString("token", ""); }
 
     static String pin(Context c) {
-        String v = p(c).getString("pin", "");
-        if (v.length() < 6) {
-            /* أول استعمال على هذا الجهاز: استعمل رمز هذا البناء بالذات إن وُجد (نفس الرمز الظاهر في اسم ملف الـ APK)، وإلا رمزاً عشوائياً كما في السابق */
-            String baked = BuildConfig.PAIRING_PIN;
-            v = (baked != null && baked.matches("\\d{6}")) ? baked : null;
-            if (v != null) setPin(c, v); else v = newPin(c);
+        /* رمز هذا البناء بالذات (إن وُجد) يتفوّق دائماً على أي رمز محفوظ من تثبيت سابق — تحديث التطبيق
+           (adb install -r) لا يمسح بيانات التطبيق، فبدون هذا كان الرمز القديم يبقى رغم أن اسم ملف
+           الـ APK الجديد يعرض رمزاً مختلفاً. بناء محلي بلا هذه الخاصية يحافظ على السلوك القديم. */
+        String baked = BuildConfig.PAIRING_PIN;
+        if (baked != null && baked.matches("\\d{6}")) {
+            if (!baked.equals(p(c).getString("pin", ""))) setPin(c, baked);
+            return baked;
         }
+        String v = p(c).getString("pin", "");
+        if (v.length() < 6) v = newPin(c);
         return v;
     }
 
