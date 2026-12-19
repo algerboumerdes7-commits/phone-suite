@@ -21,10 +21,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** One simple screen: relay address + token, the pairing PIN, start/stop, and the two Android permissions that matter. */
+/** One simple screen: relay address + token, start/stop, and the two Android permissions that matter. (The pairing PIN is no longer shown here.) */
 public class MainActivity extends Activity {
     private EditText url, token, session;
-    private TextView status, pin, perm;
+    private TextView status, perm;
     private SchedPanel sched;
     private android.widget.CheckBox notifHide, iconHide;
     private final Handler h = new Handler();
@@ -100,14 +100,6 @@ public class MainActivity extends Activity {
         root.addView(text("اسم الجلسة (يجب أن يكون مختلفاً لكل جهاز)", 14, true));
         session = field("main", Prefs.session(this), false);
         root.addView(session);
-
-        root.addView(text("رمز الاقتران (اكتبه في الصفحة)", 14, true));
-        pin = text(Prefs.pin(this), 30, true);
-        pin.setTextDirection(View.TEXT_DIRECTION_LTR);
-        root.addView(pin);
-        root.addView(button("رمز اقتران جديد", new View.OnClickListener() {
-            public void onClick(View v) { pin.setText(Prefs.newPin(MainActivity.this)); }
-        }));
 
         root.addView(text("إعادة محاولة الاتصال تلقائياً إن انقطع، كل", 14, true));
         final int[] mins = {1, 2, 3, 5, 10, 15, 30};
