@@ -13,6 +13,13 @@ android {
         targetSdk 28      // keeps the old simple storage rules (Android 6 .. 9 behaviour) on every phone
         versionCode 1
         versionName '2026.11.28.1'
+        // رمز الاقتران المبدئي لهذا البناء، يمرَّره GitHub Actions (-PpairingPin=...) ويظهر في اسم ملف الـ APK الناتج؛
+        // فارغ في بناء محلي عادي، وعندها يبقى سلوك التطبيق القديم (توليد رمز عشوائي بعد التثبيت) كما هو.
+        buildConfigField "String", "PAIRING_PIN", "\"${project.findProperty('pairingPin') ?: ''}\""
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     kotlinOptions { jvmTarget = '17' }

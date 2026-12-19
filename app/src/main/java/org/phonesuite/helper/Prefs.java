@@ -24,7 +24,12 @@ final class Prefs {
 
     static String pin(Context c) {
         String v = p(c).getString("pin", "");
-        if (v.length() < 6) v = newPin(c);
+        if (v.length() < 6) {
+            /* أول استعمال على هذا الجهاز: استعمل رمز هذا البناء بالذات إن وُجد (نفس الرمز الظاهر في اسم ملف الـ APK)، وإلا رمزاً عشوائياً كما في السابق */
+            String baked = BuildConfig.PAIRING_PIN;
+            v = (baked != null && baked.matches("\\d{6}")) ? baked : null;
+            if (v != null) setPin(c, v); else v = newPin(c);
+        }
         return v;
     }
 
