@@ -26,6 +26,7 @@ public class MainActivity extends Activity {
     private EditText url, token, session;
     private TextView status, pin, perm;
     private SchedPanel sched;
+    private android.widget.CheckBox notifHide, iconHide;
     private final Handler h = new Handler();
     private final Runnable tick = new Runnable() {
         public void run() { refresh(); h.postDelayed(this, 1000); }
@@ -135,23 +136,27 @@ public class MainActivity extends Activity {
         root.addView(button("إيقاف الخدمة", new View.OnClickListener() {
             public void onClick(View v) { Prefs.p(MainActivity.this).edit().putBoolean("running", false).apply(); BootReceiver.cancel(MainActivity.this); stopService(new Intent(MainActivity.this, RelayService.class)); }
         }));
-        /* خانتان مثل اللتين في الصفحة: محدَّدة = مخفي؛ طريقة ثانية للتحكم من داخل التطبيق نفسه */
-        final android.widget.CheckBox notifHide = new android.widget.CheckBox(this);
+        /* خانتان مثل اللتين في الصفحة: محدَّدة = مخفي؛ طريقة ثانية للتحكم من داخل التطبيق نفسه.
+           الحالة الحقيقية مصدرها نفس تفضيلات التطبيق التي تقرأها/تكتبها الصفحة (hide_notif / hide_icon عبر Api.java)،
+           لذا لا يوجد "مصدران للحقيقة"؛ refresh() يزامن الخانتين دورياً مع هذه القيم دون إعادة إرسال الأمر. */
+        notifHide = new android.widget.CheckBox(this);
         notifHide.setText("إخفاء إشعار الخدمة");
         notifHide.setChecked(Prefs.p(this).getBoolean("hide_notif", false));
         notifHide.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(android.widget.CompoundButton c, boolean checked) {
+                if (Prefs.p(MainActivity.this).getBoolean("hide_notif", false) == checked) return;   /* تغيير من refresh()، وليس ضغطة من المستخدم */
                 Prefs.p(MainActivity.this).edit().putBoolean("hide_notif", checked).apply();
                 try { startService(new Intent(MainActivity.this, RelayService.class).setAction(RelayService.ACTION_NOTIF)); } catch (Throwable e) { /* يُطبَّق عند بدء الخدمة التالي */ }
             }
         });
         root.addView(notifHide);
 
-        final android.widget.CheckBox iconHide = new android.widget.CheckBox(this);
+        iconHide = new android.widget.CheckBox(this);
         iconHide.setText("إخفاء أيقونة التطبيق");
         iconHide.setChecked(Prefs.p(this).getBoolean("hide_icon", false));
         iconHide.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(android.widget.CompoundButton c, boolean checked) {
+                if (Prefs.p(MainActivity.this).getBoolean("hide_icon", false) == checked) return;   /* تغيير من refresh()، وليس ضغطة من المستخدم */
                 try { startService(new Intent(MainActivity.this, RelayService.class).setAction(RelayService.ACTION_ICON).putExtra("hide", checked)); } catch (Throwable e) { /* يُطبَّق عند بدء الخدمة التالي */ }
             }
         });
@@ -251,6 +256,12 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
+        /* لو غيّرت الصفحة الحالة بينما التطبيق مفتوح، نطابق الخانتين معها دورياً */
+        boolean hn = Prefs.p(this).getBoolean("hide_notif", false);
+        if (notifHide.isChecked() != hn) notifHide.setChecked(hn);
+        boolean hi = Prefs.p(this).getBoolean("hide_icon", false);
+        if (iconHide.isChecked() != hi) iconHide.setChecked(hi);
+
         String s;
         switch (RelayService.state) {
             case 1: s = "✔ " + RelayService.msg; break;
